@@ -16,6 +16,10 @@ use skf_distribution_base, only: base_bivariate_copula
 use skf_copula, only: compute_pseudo_observations, empirical_tail_concentration, &
    gaussian_copula, student_t_copula, independent_copula, archimedean_copula, clayton_copula, &
    gumbel_copula, joe_copula, select_bivariate_copula
+use skf_distribution_base, only: conditioning_item, conditioning_value, conditioning_bounds, &
+   conditioning_array
+use skf_vine_copula, only: vine_copula, dependence_wasserstein_distance, &
+   dependence_mutual_information, wasserstein_distance, mutual_information
 implicit none
 real(kind=dp), allocatable :: x(:, :)
 
@@ -25,6 +29,7 @@ call test_random()
 call test_special()
 call test_univariate()
 call test_copulas()
+call test_vine()
 call finish_tests('test_distribution')
 
 contains
@@ -232,6 +237,122 @@ call check(name // '_logpdf', d%logpdf(pts), rtol=10*rtol)
 call check(name // '_cdf', d%cdf(pts), rtol=10*rtol)
 call check(name // '_ppf', d%ppf(qs), rtol=10*rtol)
 end subroutine check_univariate
+
+subroutine test_vine()
+type(vine_copula) :: va, vb, vc, vd
+real(kind=dp), allocatable :: u(:, :), s(:, :)
+type(conditioning_item) :: cond(1)
+type(random_generator) :: rng
+real(kind=dp) :: tau_s, tau_d, m_unc, m_cond
+integer :: k
+u = compute_pseudo_observations(x)
+call check('wasserstein_01', [wasserstein_distance(u(:, 1), u(:, 2)**2)], rtol=1.0e-12_dp)
+call check('mutual_info_01', [mutual_information(u(:, 1), u(:, 2))], rtol=1.0e-3_dp)
+call va%fit(x)
+call check_vine('vine_a', va, x, 1.0e-6_dp)
+vb%fit_marginals = .false.
+vb%max_depth = 0
+vb%central_assets = [1]
+call vb%fit(u)
+call check_vine('vine_b', vb, u, 1.0e-6_dp)
+vc%log_transform = [.true.]
+vc%selection_criterion = selection_criterion_bic
+vc%max_depth = 3
+vc%dependence_method = dependence_wasserstein_distance
+call vc%fit(x)
+call check_vine('vine_c', vc, x, 1.0e-6_dp)
+vd%fit_marginals = .false.
+vd%max_depth = 2
+vd%dependence_method = dependence_mutual_information
+call vd%fit(u)
+call check_vine('vine_d', vd, u, 1.0e-6_dp)
+! unconditional sampling: dependence and marginals of the samples
+rng = random_generator(3)
+s = va%sample(3000, rng=rng)
+call check_true('vine sample shape', size(s, 1) == 3000 .and. size(s, 2) == 6)
+call kendall_tau(s(:, 1), s(:, 2), tau_s)
+call kendall_tau(x(:, 1), x(:, 2), tau_d)
+call check('vine sample tau', [tau_s], atol=5.0e-2_dp, expected=[tau_d])
+call check('vine sample median', [median(s(:, 3))], atol=1.5e-3_dp, &
+   expected=[va%marginal_distributions(3)%dist%ppf([0.5_dp])])
+m_unc = sum(s(:, 2))/size(s, 1)
+! conditional sampling on a central asset: fixed value, bounds and array
+cond(1)%asset = 1
+cond(1)%kind = conditioning_value
+cond(1)%value = -0.03_dp
+s = vb%sample(500, cond, rng)
+call check_true('vine conditional value', all(s(:, 1) == -0.03_dp))
+call check_true('vine conditional in [0,1]', all(s(:, 2:) > 0.0_dp .and. s(:, 2:) < 1.0_dp))
+cond(1)%value = 0.05_dp
+s = vb%sample(3000, cond, rng)
+call check('vine conditional lower tail', [sum(s(:, 2))/3000], atol=0.08_dp, &
+   expected=[0.25_dp])
+cond(1)%kind = conditioning_bounds
+cond(1)%lower = -0.05_dp
+cond(1)%upper = -0.02_dp
+s = va%sample(2000, cond, rng)
+call check_true('vine conditional bounds', all(s(:, 1) >= -0.05_dp .and. s(:, 1) <= -0.02_dp))
+m_cond = sum(s(:, 2))/size(s, 1)
+call check_true('vine conditional shifts the dependent asset', m_cond < m_unc - 0.005_dp)
+cond(1)%kind = conditioning_array
+cond(1)%values = [(0.001_dp*real(mod(k, 11) - 5, dp), k=1, 400)]
+s = va%sample(400, cond, rng)
+call check_true('vine conditional array', all(s(:, 1) == cond(1)%values))
+s = vc%sample(1000, rng=rng)
+call check_true('vine log-transform sample finite', all(abs(s) < 10.0_dp))
+end subroutine test_vine
+
+subroutine check_vine(name, v, d, tol)
+character(len=*), intent(in) :: name
+type(vine_copula), intent(inout) :: v
+real(kind=dp), intent(in) :: d(:, :), tol
+real(kind=dp), allocatable :: st(:), sig(:), od(:)
+integer, allocatable :: levels(:), index(:)
+logical, allocatable :: is_left(:)
+integer :: l, e, k
+allocate (st(0))
+do l = 1, v%n_trees
+   do e = 1, size(v%trees(l)%edges)
+      associate (ed => v%trees(l)%edges(e))
+         sig = copula_signature(ed%copula)
+         st = [st, real(l - 1, dp), real(ed%conditioned - 1, dp), &
+            [(real(ed%conditioning(k) - 1, dp), k=1, size(ed%conditioning))], &
+            [(-1.0_dp, k=size(ed%conditioning) + 1, 4)], sig]
+      end associate
+   end do
+end do
+call check(name // '_structure', st, rtol=max(tol, 1.0e-5_dp), atol=1.0e-12_dp)
+call check(name // '_nparams', [real(v%n_params(), dp)])
+call check(name // '_score', [v%score(d)], rtol=tol*1.0e-2_dp)
+call check(name // '_score_samples', v%score_samples(d(1:5, :)), rtol=tol, atol=tol)
+call check(name // '_aic', [v%aic(d)], rtol=tol*1.0e-2_dp)
+call check(name // '_bic', [v%bic(d)], rtol=tol*1.0e-2_dp)
+call v%sampling_order([integer ::], levels, index, is_left)
+call check(name // '_order', order_flat(v, levels, index, is_left))
+call v%sampling_order([1], levels, index, is_left)
+call check(name // '_order_cond', order_flat(v, levels, index, is_left))
+end subroutine check_vine
+
+function order_flat(v, levels, index, is_left) result(f)
+type(vine_copula), intent(in) :: v
+integer, intent(in) :: levels(:), index(:)
+logical, intent(in) :: is_left(:)
+real(kind=dp), allocatable :: f(:)
+integer :: i, var
+allocate (f(0))
+do i = 1, size(levels)
+   if (levels(i) == 1) then
+      f = [f, 0.0_dp, real(index(i) - 1, dp), -1.0_dp]
+   else
+      if (is_left(i)) then
+         var = v%trees(levels(i) - 1)%edges(index(i))%conditioned(1)
+      else
+         var = v%trees(levels(i) - 1)%edges(index(i))%conditioned(2)
+      end if
+      f = [f, real(levels(i) - 1, dp), real(var - 1, dp), merge(1.0_dp, 0.0_dp, is_left(i))]
+   end if
+end do
+end function order_flat
 
 subroutine test_copulas()
 real(kind=dp), allocatable :: u(:, :), upos(:, :), uneg(:, :), d(:, :), sv(:), smp(:, :)

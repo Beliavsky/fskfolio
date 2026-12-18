@@ -150,4 +150,53 @@ p = params_of(c) + [0.0, 0.0]
 sel += [type_id[type(c).__name__], p[0], p[1]]
 r.put("copula_selection", sel)
 
+# ------------------------------------------------------------------ vine copulas
+from scipy.stats import wasserstein_distance
+from sklearn.feature_selection import mutual_info_regression
+from skfolio.distribution.multivariate._utils import RootNode
+
+r.put("wasserstein_01", wasserstein_distance(U[:, 0], U[:, 1] ** 2))
+r.put("mutual_info_01", mutual_info_regression(U[:, [0]], U[:, 1])[0])
+
+
+def put_vine(name, v, data):
+    rows = []
+    for t in v.trees_:
+        for e in t.edges:
+            cs = e.cond_sets
+            cond = sorted(cs.conditioning) + [-1] * (4 - len(cs.conditioning))
+            p = params_of(e.copula) + [0.0, 0.0]
+            rows += [t.level, cs.conditioned[0], cs.conditioned[1]] + cond + \
+                [type_id[type(e.copula).__name__], p[0], p[1]]
+    r.put(name + "_structure", rows)
+    r.put(name + "_nparams", v.n_params)
+    r.put(name + "_score", v.score(data))
+    r.put(name + "_score_samples", v.score_samples(data[:5]))
+    r.put(name + "_aic", v.aic(data))
+    r.put(name + "_bic", v.bic(data))
+    for cname, cond in [("", None), ("_cond", {0: 0.5 if not v.fit_marginals else -0.02})]:
+        cv = set() if cond is None else {0}
+        order = v._sampling_order(conditioning_vars=cv)
+        flat = []
+        for node, is_left in order:
+            if isinstance(node, RootNode):
+                flat += [0, node.ref, -1]
+            else:
+                flat += [node.tree.level if node.tree is not None else len(v.trees_),
+                         node.get_var(is_left), int(is_left)]
+        r.put(name + "_order" + cname, flat)
+
+
+Xv = X.values
+v = VineCopula().fit(Xv)
+put_vine("vine_a", v, Xv)
+v = VineCopula(fit_marginals=False, max_depth=None, central_assets=[0]).fit(U)
+put_vine("vine_b", v, U)
+v = VineCopula(log_transform=True, selection_criterion=SelectionCriterion.BIC, max_depth=3,
+               dependence_method=DependenceMethod.WASSERSTEIN_DISTANCE).fit(Xv)
+put_vine("vine_c", v, Xv)
+v = VineCopula(fit_marginals=False, max_depth=2,
+               dependence_method=DependenceMethod.MUTUAL_INFORMATION).fit(U)
+put_vine("vine_d", v, U)
+
 r.save()
