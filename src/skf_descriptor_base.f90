@@ -67,7 +67,7 @@ end type named_descriptor
 
 !> the field as is (skfolio Passthrough); categorical codes are returned as reals
 type, extends(base_descriptor) :: passthrough
-   character(len=:), allocatable :: field
+   character(len=name_len) :: field = ''
 contains
    procedure :: partial_fit_transform => passthrough_transform
 end type passthrough
@@ -178,7 +178,7 @@ real(kind=dp), allocatable :: y(:, :)
 integer :: ierr
 call validate_asset_panel(self, x, ierr, stat, required=[character(len=name_len) :: self%field])
 if (ierr /= 0) return
-y = x%get_values(self%field)
+y = x%get_values(trim(self%field))
 end function passthrough_transform
 
 !> check the (name, descriptor) list: nonempty, unique names, allocated descriptors

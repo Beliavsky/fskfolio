@@ -180,7 +180,7 @@ end type short_interest
 !> field(t) / field(t - lag) - 1 for a non-negative field (skfolio GrowthRate, online); NaN for
 !> the first lag observations and for inactive assets
 type, extends(base_descriptor) :: growth_rate
-   character(len=:), allocatable :: field
+   character(len=name_len) :: field = ''
    integer :: lag = 252
    real(kind=dp), allocatable :: growth_rate(:)   !< last row (skfolio growth_rate_)
    real(kind=dp), allocatable :: buffer(:, :)     !< last lag observations of field
@@ -190,8 +190,8 @@ end type growth_rate
 
 !> (field(t) - field(t - lag)) / scale_field(t) (skfolio ChangeToScale, online)
 type, extends(base_descriptor) :: change_to_scale
-   character(len=:), allocatable :: field
-   character(len=:), allocatable :: scale_field
+   character(len=name_len) :: field = ''
+   character(len=name_len) :: scale_field = ''
    integer :: lag = 252
    real(kind=dp), allocatable :: change_to_scale(:)  !< last row (skfolio change_to_scale_)
    real(kind=dp), allocatable :: buffer(:, :)
@@ -202,8 +202,8 @@ end type change_to_scale
 !> field(t) / scale_field(t) - field(t - lag) / scale_field(t - lag) (skfolio
 !> ChangeInIntensity, online)
 type, extends(base_descriptor) :: change_in_intensity
-   character(len=:), allocatable :: field
-   character(len=:), allocatable :: scale_field
+   character(len=name_len) :: field = ''
+   character(len=name_len) :: scale_field = ''
    integer :: lag = 252
    real(kind=dp), allocatable :: change_in_intensity(:)  !< last row
    real(kind=dp), allocatable :: buffer(:, :)
@@ -710,9 +710,9 @@ call validate_asset_panel(self, x, ierr, stat, &
 if (ierr /= 0) return
 call check_positive_integer(self%lag, 'lag', ierr, stat)
 if (ierr /= 0) return
-values = x%get_values(self%field)
+values = x%get_values(trim(self%field))
 if (any(.not. is_nan(values) .and. values < 0.0_dp)) then
-   call raise_error(skf_value_error, 'Field "'//self%field//'" contains negative values. '// &
+   call raise_error(skf_value_error, 'Field "'//trim(self%field)//'" contains negative values. '// &
       'GrowthRate requires a non-negative characteristic (e.g., sales, total assets, '// &
       'capex). For characteristics that can be negative (e.g., net income, EPS), use '// &
       'EarningsChangeToPrice instead.', stat)
@@ -746,8 +746,8 @@ call validate_asset_panel(self, x, ierr, stat, &
 if (ierr /= 0) return
 call check_positive_integer(self%lag, 'lag', ierr, stat)
 if (ierr /= 0) return
-values = x%get_values(self%field)
-scale = x%get_values(self%scale_field)
+values = x%get_values(trim(self%field))
+scale = x%get_values(trim(self%scale_field))
 n = size(values, 1)
 if (.not. self%fitted) call init_lag_buffer(self%buffer, self%lag, size(values, 2))
 allocate (y(n, size(values, 2)))
@@ -776,7 +776,7 @@ call validate_asset_panel(self, x, ierr, stat, &
 if (ierr /= 0) return
 call check_positive_integer(self%lag, 'lag', ierr, stat)
 if (ierr /= 0) return
-ratio = sdiv(x%get_values(self%field), x%get_values(self%scale_field))
+ratio = sdiv(x%get_values(trim(self%field)), x%get_values(trim(self%scale_field)))
 n = size(ratio, 1)
 if (.not. self%fitted) call init_lag_buffer(self%buffer, self%lag, size(ratio, 2))
 allocate (y(n, size(ratio, 2)))
