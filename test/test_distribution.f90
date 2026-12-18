@@ -12,6 +12,10 @@ use skf_distribution_base, only: base_univariate_dist, selection_criterion_aic, 
    selection_criterion_bic
 use skf_univariate, only: gaussian_dist, student_t_dist, johnson_su_dist, &
    normal_inverse_gaussian_dist, select_univariate_dist
+use skf_distribution_base, only: base_bivariate_copula
+use skf_copula, only: compute_pseudo_observations, empirical_tail_concentration, &
+   gaussian_copula, student_t_copula, independent_copula, archimedean_copula, clayton_copula, &
+   gumbel_copula, joe_copula, select_bivariate_copula
 implicit none
 real(kind=dp), allocatable :: x(:, :)
 
@@ -20,6 +24,7 @@ call load_data(x)
 call test_random()
 call test_special()
 call test_univariate()
+call test_copulas()
 call finish_tests('test_distribution')
 
 contains
@@ -227,6 +232,164 @@ call check(name // '_logpdf', d%logpdf(pts), rtol=10*rtol)
 call check(name // '_cdf', d%cdf(pts), rtol=10*rtol)
 call check(name // '_ppf', d%ppf(qs), rtol=10*rtol)
 end subroutine check_univariate
+
+subroutine test_copulas()
+real(kind=dp), allocatable :: u(:, :), upos(:, :), uneg(:, :), d(:, :), sv(:), smp(:, :)
+class(base_bivariate_copula), allocatable :: c
+character(len=*), parameter :: names(5) = [character(len=9) :: 'gaussian', 'student_t', &
+   'clayton', 'gumbel', 'joe']
+character(len=:), allocatable :: nm
+integer :: k, itau, idata, i, j, crit
+real(kind=dp) :: tol, tau_s, tau_m
+type(random_generator) :: rng
+u = compute_pseudo_observations(x)
+call check('pobs_colsum', sum(u, dim=1), rtol=1.0e-12_dp)
+call check('pobs_row7', u(8, :), rtol=1.0e-14_dp)
+upos = u(:, 1:2)
+uneg = upos
+uneg(:, 2) = 1.0_dp - upos(:, 2)
+call check('emp_tail', empirical_tail_concentration(upos, [0.05_dp, 0.3_dp, 0.5_dp, &
+   0.7_dp, 0.95_dp]), rtol=1.0e-14_dp)
+rng = random_generator(11)
+do k = 1, 5
+   do itau = 1, 0, -1
+      do idata = 1, 2
+         if (allocated(c)) deallocate (c)
+         select case (k)
+         case (1)
+            allocate (c, source=gaussian_copula())
+         case (2)
+            allocate (c, source=student_t_copula())
+         case (3)
+            allocate (c, source=clayton_copula())
+         case (4)
+            allocate (c, source=gumbel_copula())
+         case default
+            allocate (c, source=joe_copula())
+         end select
+         c%itau = itau == 1
+         if (idata == 1) then
+            d = upos
+            nm = 'cop_' // trim(names(k)) // '_' // achar(48 + itau) // '_pos'
+         else
+            d = uneg
+            nm = 'cop_' // trim(names(k)) // '_' // achar(48 + itau) // '_neg'
+         end if
+         call c%fit(d)
+         tol = 1.0e-8_dp
+         if (k == 2 .and. itau == 0) tol = 2.0e-3_dp
+         call check_copula(nm, c, d, tol)
+         ! sampling: Kendall's tau of the samples and uniform margins
+         smp = c%sample(4000, rng)
+         call kendall_tau(smp(:, 1), smp(:, 2), tau_s)
+         tau_m = model_tau(c)
+         call check(nm // ' sample tau', [tau_s], atol=5.0e-2_dp, expected=[tau_m])
+         call check(nm // ' sample margins', [sum(smp(:, 1))/4000, sum(smp(:, 2))/4000], &
+            atol=2.0e-2_dp, expected=[0.5_dp, 0.5_dp])
+      end do
+   end do
+end do
+deallocate (c)
+allocate (c, source=independent_copula())
+call c%fit(upos)
+call check_copula('cop_independent', c, upos, 1.0e-12_dp)
+! selection
+allocate (sv(0))
+do i = 1, 6
+   do j = i + 1, 6
+      do crit = selection_criterion_aic, selection_criterion_bic
+         call select_bivariate_copula(u(:, [i, j]), c, selection_criterion=crit)
+         sv = [sv, copula_signature(c)]
+      end do
+   end do
+end do
+call select_bivariate_copula(uneg, c)
+sv = [sv, copula_signature(c)]
+d = upos
+d(:, 2) = upos(size(upos, 1):1:-1, 2)
+call select_bivariate_copula(d, c)
+sv = [sv, copula_signature(c)]
+call check('copula_selection', sv, rtol=1.0e-8_dp)
+end subroutine test_copulas
+
+!> Kendall's tau implied by the fitted copula parameters
+function model_tau(c) result(t)
+class(base_bivariate_copula), intent(in) :: c
+real(kind=dp) :: t, th
+t = 0.0_dp
+select type (c)
+type is (gaussian_copula)
+   t = 2.0_dp/acos(-1.0_dp)*asin(c%rho)
+type is (student_t_copula)
+   t = 2.0_dp/acos(-1.0_dp)*asin(c%rho)
+class is (archimedean_copula)
+   th = c%theta
+   select type (c)
+   type is (clayton_copula)
+      t = th/(th + 2.0_dp)
+   type is (gumbel_copula)
+      t = 1.0_dp - 1.0_dp/th
+   type is (joe_copula)
+      t = 1.0_dp + 2.0_dp/(2.0_dp - th)*(1.0_dp - 0.5772156649015329_dp &
+         - digamma(2.0_dp/th + 1.0_dp))
+   end select
+   if (c%rotation == 1 .or. c%rotation == 3) t = -t
+end select
+end function model_tau
+
+function copula_signature(c) result(v)
+class(base_bivariate_copula), intent(in) :: c
+real(kind=dp) :: v(3)
+v = 0.0_dp
+select type (c)
+type is (gaussian_copula)
+   v = [1.0_dp, c%rho, 0.0_dp]
+type is (student_t_copula)
+   v = [2.0_dp, c%rho, c%dof]
+type is (clayton_copula)
+   v = [3.0_dp, c%theta, real(c%rotation, dp)]
+type is (gumbel_copula)
+   v = [4.0_dp, c%theta, real(c%rotation, dp)]
+type is (joe_copula)
+   v = [5.0_dp, c%theta, real(c%rotation, dp)]
+end select
+end function copula_signature
+
+subroutine check_copula(name, c, d, tol)
+character(len=*), intent(in) :: name
+class(base_bivariate_copula), intent(in) :: c
+real(kind=dp), intent(in) :: d(:, :), tol
+real(kind=dp), parameter :: pts(5, 2) = reshape([0.1_dp, 0.35_dp, 0.5_dp, 0.9_dp, 0.97_dp, &
+   0.2_dp, 0.8_dp, 0.5_dp, 0.7_dp, 0.99_dp], [5, 2])
+real(kind=dp), parameter :: qtc(5) = [0.0_dp, 0.1_dp, 0.5_dp, 0.9_dp, 1.0_dp]
+real(kind=dp) :: at, rs
+at = 1.0e-12_dp
+if (tol > 1.0e-6_dp) at = tol
+rs = max(tol*1.0e-2_dp, 1.0e-10_dp)
+select type (c)
+type is (gaussian_copula)
+   call check(name // '_params', [c%rho], rtol=tol)
+type is (student_t_copula)
+   call check(name // '_params', [c%rho, c%dof], rtol=tol)
+class is (archimedean_copula)
+   call check(name // '_params', [c%theta, real(c%rotation, dp)], rtol=tol)
+end select
+call check(name // '_score', [c%score(d)], rtol=rs)
+call check(name // '_aic', [c%aic(d)], rtol=rs)
+call check(name // '_bic', [c%bic(d)], rtol=rs)
+call check(name // '_cdf', c%cdf(pts), rtol=tol, atol=at)
+call check(name // '_survival', c%survival_probability(pts), rtol=tol, atol=at)
+call check(name // '_pd0', c%partial_derivative(pts, first_margin=.false.), rtol=tol, atol=at)
+call check(name // '_pd1', c%partial_derivative(pts, first_margin=.true.), rtol=tol, atol=at)
+call check(name // '_ipd0', c%inverse_partial_derivative(pts, first_margin=.false.), &
+   rtol=tol, atol=at)
+call check(name // '_ipd1', c%inverse_partial_derivative(pts, first_margin=.true.), &
+   rtol=tol, atol=at)
+call check(name // '_logpdf', c%score_samples(pts), rtol=tol, atol=at)
+call check(name // '_tails', [c%lower_tail_dependence(), c%upper_tail_dependence()], &
+   rtol=tol, atol=at)
+call check(name // '_tail_conc', c%tail_concentration(qtc), rtol=tol, atol=at)
+end subroutine check_copula
 
 function median(v) result(m)
 real(kind=dp), intent(in) :: v(:)

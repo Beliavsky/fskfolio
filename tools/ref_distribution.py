@@ -84,4 +84,70 @@ for i in range(X.shape[1]):
         sel.append(names[type(d).__name__])
 r.put("univariate_selection", sel)
 
+
+# ------------------------------------------------------------------ copulas
+U = compute_pseudo_observations(X)
+r.put("pobs_colsum", U.sum(axis=0))
+r.put("pobs_row7", U[7])
+U_pos = U[:, [0, 1]]
+U_neg = np.column_stack([U[:, 0], 1.0 - U[:, 1]])
+cpts = np.array([[0.1, 0.2], [0.35, 0.8], [0.5, 0.5], [0.9, 0.7], [0.97, 0.99]])
+qtc = np.array([0.0, 0.1, 0.5, 0.9, 1.0])
+r.put("emp_tail", empirical_tail_concentration(U_pos, np.array([0.05, 0.3, 0.5, 0.7, 0.95])))
+rot_id = {CopulaRotation.R0: 0, CopulaRotation.R90: 1, CopulaRotation.R180: 2,
+          CopulaRotation.R270: 3}
+
+
+def params_of(c):
+    if isinstance(c, StudentTCopula):
+        return [c.rho_, c.dof_]
+    if isinstance(c, GaussianCopula):
+        return [c.rho_]
+    if isinstance(c, IndependentCopula):
+        return []
+    return [c.theta_, rot_id[c.rotation_]]
+
+
+def put_copula(name, c, data):
+    r.put(name + "_params", params_of(c))
+    r.put(name + "_score", c.score(data))
+    r.put(name + "_aic", c.aic(data))
+    r.put(name + "_bic", c.bic(data))
+    r.put(name + "_cdf", c.cdf(cpts))
+    r.put(name + "_survival", c.survival_probability(cpts))
+    r.put(name + "_pd0", c.partial_derivative(cpts, first_margin=False))
+    r.put(name + "_pd1", c.partial_derivative(cpts, first_margin=True))
+    r.put(name + "_ipd0", c.inverse_partial_derivative(cpts, first_margin=False))
+    r.put(name + "_ipd1", c.inverse_partial_derivative(cpts, first_margin=True))
+    r.put(name + "_logpdf", c.score_samples(cpts))
+    r.put(name + "_tails", [c.lower_tail_dependence, c.upper_tail_dependence])
+    r.put(name + "_tail_conc", c.tail_concentration(qtc))
+
+
+classes = {"gaussian": GaussianCopula, "student_t": StudentTCopula, "clayton": ClaytonCopula,
+           "gumbel": GumbelCopula, "joe": JoeCopula}
+for cname, cls in classes.items():
+    for itau in [True, False]:
+        for dname, data in [("pos", U_pos), ("neg", U_neg)]:
+            c = cls(itau=itau).fit(data)
+            put_copula(f"cop_{cname}_{int(itau)}_{dname}", c, data)
+put_copula("cop_independent", IndependentCopula().fit(U_pos), U_pos)
+
+type_id = {"IndependentCopula": 0, "GaussianCopula": 1, "StudentTCopula": 2, "ClaytonCopula": 3,
+           "GumbelCopula": 4, "JoeCopula": 5}
+sel = []
+pairs = [(i, j) for i in range(6) for j in range(i + 1, 6)]
+for (i, j) in pairs:
+    for crit in [SelectionCriterion.AIC, SelectionCriterion.BIC]:
+        c = select_bivariate_copula(U[:, [i, j]], selection_criterion=crit)
+        p = params_of(c) + [0.0, 0.0]
+        sel += [type_id[type(c).__name__], p[0], p[1]]
+c = select_bivariate_copula(U_neg)
+p = params_of(c) + [0.0, 0.0]
+sel += [type_id[type(c).__name__], p[0], p[1]]
+c = select_bivariate_copula(np.column_stack([U[:, 0], U[::-1, 1]]))
+p = params_of(c) + [0.0, 0.0]
+sel += [type_id[type(c).__name__], p[0], p[1]]
+r.put("copula_selection", sel)
+
 r.save()
