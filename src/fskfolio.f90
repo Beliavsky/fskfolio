@@ -36,6 +36,9 @@ use skf_distribution_base
 use skf_univariate
 use skf_copula
 use skf_vine_copula
+use skf_attribution
+use skf_graph
+use skf_asset_panel
 implicit none
 public
 end module fskfolio
