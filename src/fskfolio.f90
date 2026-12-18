@@ -26,6 +26,11 @@ use skf_covariance_glasso
 use skf_covariance_regime
 use skf_variance
 use skf_empirical_prior
+use skf_equations
+use skf_bootstrap
+use skf_walk_forward
+use skf_combinatorial
+use skf_randomized_cv
 implicit none
 public
 end module fskfolio
