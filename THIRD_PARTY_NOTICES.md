@@ -26,3 +26,10 @@ Amestoy and Iain S. Duff. License text: `LICENSES/AMD-BSD-3-Clause.txt`.
 - fPortfolioOpt (github.com/Beliavsky/fPortfolioOpt): kinds, dense linear algebra.
 - fQuantInvestStrats (github.com/Beliavsky/fQuantInvestStrats): DEFLATE/gzip decoder.
 - fprecise, scifort, fscikit-learn: routines noted in the module headers.
+
+## QUADPACK and SciPy algorithms
+
+`src/skf_quadpack.f90` follows Jacob Williams' modern Fortran QUADPACK (BSD 3-Clause,
+`LICENSES/`). Special functions and optimizers in `src/skf_special*.f90` and
+`src/skf_optimize.f90` follow SciPy (BSD 3-Clause; Cephes `ndtri`), partly through the
+author's MIT-licensed scifort translation; license texts are in `LICENSES/`.
