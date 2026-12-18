@@ -1,0 +1,41 @@
+AssetPanel Info
+============================================================
+Observations  : 12  (2024-01-01 -> 2024-01-12)
+Assets        : 4
+Fields        : 4
+Panel entries : 48  (observations x assets)
+Missing       : 12.5% total, 6.2% in Active Mask
+
+Active Mask
+-----------
+In mask              : 43 / 48 entries  (89.6%)
+Assets per obs       : min=3, median=4, max=4
+Assets in mask       : 4 / 4
+  median duration    : 11 observations
+  shortest / longest : 9 / 12 observations
+
+Estimation Mask
+---------------
+In mask              : 41 / 48 entries  (85.4%)
+Assets per obs       : min=3, median=3, max=4
+Assets in mask       : 4 / 4
+  median duration    : 10 observations
+  shortest / longest : 9 / 11 observations
+
+Field Coverage
+------------------------------------------------------------
+            dtype   % missing   % missing    fully missing
+                        total   in Active Mask   assets (active)
+   price  float64       25.0%         16.3%                0
+  volume  float64        0.0%          0.0%                0
+  sector    int64       12.5%          2.3%                0
+    expo       3D          --            --               --
+
+Categorical Fields
+------------------------------------------------------------
+sector : 3 levels
+  Min number of assets per level (over time):
+       < 10 :  3 levels  (Tech, Energy, Health)
+    10 - 20 :  0 levels
+    20 - 50 :  0 levels
+      >= 50 :  0 levels
