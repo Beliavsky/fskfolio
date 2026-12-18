@@ -6,3 +6,4 @@ build/
 *.gp
 *.png
 out/
+__pycache__/
