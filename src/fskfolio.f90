@@ -15,6 +15,17 @@ use skf_pre_selection
 use skf_cs_transformers
 use skf_cs_linear_model
 use skf_metrics
+use skf_sparse
+use skf_clarabel
+use skf_stats
+use skf_moments_base
+use skf_expected_returns
+use skf_covariance
+use skf_covariance_ew
+use skf_covariance_glasso
+use skf_covariance_regime
+use skf_variance
+use skf_empirical_prior
 implicit none
 public
 end module fskfolio
