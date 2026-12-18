@@ -556,7 +556,7 @@ integer, intent(in) :: n
 integer :: groups(n, n)
 integer, allocatable :: last(:), this(:), members(:, :), nmem(:), order(:)
 logical, allocatable :: in_node(:)
-integer :: i, a, b, node, gmin, gmax, k
+integer :: i, a, b, node, gmin, gmax
 real(kind=dp), allocatable :: dist(:)
 allocate (last(n), this(n), members(n, 2*n - 1), nmem(2*n - 1), in_node(n))
 last = [(i - 1, i=1, n)]
@@ -589,7 +589,6 @@ do i = 1, n - 1
    groups(:, i + 1) = this
    last = this
 end do
-k = 0
 end function cut_tree
 
 !> optimal number of clusters by the Two-Order Difference to Gap Statistic

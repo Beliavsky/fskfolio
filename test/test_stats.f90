@@ -14,7 +14,7 @@ real(kind=dp), allocatable :: x(:, :), cov(:, :), corr(:, :), std(:), bad(:, :),
    xf(:, :), caps(:, :), mean(:), w(:), m(:, :), b(:, :)
 real(kind=dp) :: ties(7)
 integer, allocatable :: sub(:, :)
-integer :: n, i, k
+integer :: n, i
 logical :: lchk(6)
 call set_warnings(.false.)
 call load_reference('test/reference_stats.txt')
@@ -120,7 +120,6 @@ w = rand_weights_dirichlet(10)
 call check_true('rand_weights_dirichlet', abs(sum(w) - 1.0_dp) < 1.0e-12_dp .and. all(w > 0))
 call check('digamma', [digamma(0.5_dp), digamma(1.0_dp), digamma(10.5_dp)], rtol=1.0e-13_dp, &
    expected=[-1.9635100260214235_dp, -0.5772156649015329_dp, 2.3030010342976865_dp])
-k = 0
 call finish_tests('test_stats')
 
 contains
