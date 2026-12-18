@@ -3,7 +3,7 @@
 !> `random.Random(seed)` (getrandbits, randbelow, sample(range(n), k)).
 !>
 !> This small generator is private to the bootstrap and model-selection modules
-!> (skf_bootstrap, skf_model_selection) so that their results match skfolio exactly for a given
+!> (skf_bootstrap, skf_randomized_cv) so that their results match skfolio exactly for a given
 !> seed. A shared generator module (skf_random) may later replace it: the callers only use
 !> the procedures below, and every randomized routine also accepts the random draws through
 !> arguments.
