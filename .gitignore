@@ -1,0 +1,8 @@
+build/
+.venv/
+*.mod
+*.o
+*.exe
+*.gp
+*.png
+out/

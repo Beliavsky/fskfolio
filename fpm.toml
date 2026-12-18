@@ -1,0 +1,21 @@
+name = "fskfolio"
+version = "0.1.0"
+license = "MIT"
+author = "fskfolio contributors"
+maintainer = "fskfolio contributors"
+copyright = "Copyright (c) 2026 fskfolio contributors"
+description = "Portfolio optimization and risk management in modern Fortran: a translation of skfolio"
+keywords = ["finance", "portfolio", "optimization", "risk", "conic", "factor-model"]
+
+[build]
+auto-executables = true
+auto-tests = true
+auto-examples = true
+
+[library]
+source-dir = "src"
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "free"
