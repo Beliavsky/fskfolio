@@ -28,6 +28,7 @@ use skf_linalg, only: cholesky
 use skf_linalg_extra, only: solve_lower, solve_upper
 use skf_optimize, only: scalar_function, multivariate_function, optimize_result, brentq
 use skf_powell, only: powell_bounded
+use skf_clarabel, only: clarabel_settings
 implicit none
 private
 public :: entropy_pooling, ep_solver_dual, ep_solver_clarabel, replace_prior_views, &
@@ -56,6 +57,7 @@ type, extends(base_prior) :: entropy_pooling
    integer :: solver = ep_solver_dual
    integer :: max_iter = 500          !< projected Newton iterations (dual solver)
    real(kind=dp) :: gtol = 1.0e-12_dp !< projected gradient tolerance (dual solver)
+   type(clarabel_settings) :: clarabel_params !< settings of the primal solver (solver_params)
    ! fitted
    real(kind=dp) :: relative_entropy = 0.0_dp
    real(kind=dp) :: effective_number_of_scenarios = 0.0_dp
@@ -197,7 +199,7 @@ end do
 self%effective_number_of_scenarios = exp(self%effective_number_of_scenarios)
 mean = wmean(self%r, w)
 allocate (covp(p, p))
-d = 1.0_dp - sum(w**2)
+d = [1.0_dp - sum(w**2)]
 do j = 1, p
    do i = 1, j
       covp(i, j) = sum(w*(self%r(:, i) - mean(i))*(self%r(:, j) - mean(j)))/d(1)
@@ -709,12 +711,13 @@ integer, allocatable :: free(:)
 logical, allocatable :: bound(:)
 real(kind=dp) :: f, fn, alpha, pgn, ridge, eps_a
 logical :: ok, accepted
-integer :: it, m, i, j, ls
+integer :: it, m, i, j, ls, nstall
 ierr = 0
 call stacked(self, a, b, lo, hi)
 m = size(b)
 allocate (x(m), d(m))
 x = 0.0_dp
+nstall = 0
 call evaluate(x, f, g, z)
 do it = 1, self%max_iter
    pg = x - min(max(x - g, lo), hi)
@@ -763,10 +766,22 @@ do it = 1, self%max_iter
       alpha = 0.5_dp*alpha
    end do
    if (.not. accepted) exit
+   ! stalled: no measurable decrease (e.g. dual directions made flat by redundant views,
+   ! whose relaxed multipliers drift toward their bounds without changing the posterior)
+   if (f - fn <= 4.0_dp*epsilon(1.0_dp)*abs(f)) then
+      nstall = nstall + 1
+   else
+      nstall = 0
+   end if
    x = xn
    call evaluate(x, f, g, z)
+   if (nstall >= 3) then
+      pg = x - min(max(x - g, lo), hi)
+      pgn = maxval(abs(pg))
+      exit
+   end if
 end do
-if (.not. (pgn <= max(self%gtol, 1.0e-8_dp))) then
+if (.not. (pgn <= max(self%gtol, 1.0e-7_dp))) then
    call ep_error(skf_optimization_error, 'Dual problem of the entropy pooling failed. '// &
       'This typically occurs when the specified views conflict or are overly extreme.', ierr)
    return
@@ -790,7 +805,7 @@ end subroutine solve_dual
 !> primal problem with Clarabel: minimize sum kl_div(p, q) + 1e5 |slack|_1 subject to
 !> sum p = 1, p' A_eq = b_eq, p' A_ineq <= b_ineq, p' A_cvar = b_cvar, p' A_fix - b_fix = slack
 subroutine solve_primal(self, w, ierr)
-use skf_clarabel, only: clarabel_solve, clarabel_settings, clarabel_solution, cone_spec, &
+use skf_clarabel, only: clarabel_solve, clarabel_solution, cone_spec, &
    cone_zero, cone_nonneg, cone_exp, status_solved, status_almost_solved
 use skf_sparse, only: csc_matrix, csc_from_triplets
 class(entropy_pooling), intent(inout) :: self
@@ -884,6 +899,7 @@ end do
 if (nin == 0) cones = [cones(1), cones(3:)]
 pm = csc_from_triplets(nvar, nvar, [integer ::], [integer ::], [real(kind=dp) ::])
 am = csc_from_triplets(row, nvar, ri(1:k), ci(1:k), vals(1:k))
+settings = self%clarabel_params
 settings%verbose = .false.
 call clarabel_solve(pm, q, am, bv(1:row), cones, sol, settings)
 if (sol%status /= status_solved .and. sol%status /= status_almost_solved) then

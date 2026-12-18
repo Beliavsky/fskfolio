@@ -12,12 +12,10 @@
 !> either diagonal (idio_covariance_diag) or full (idio_covariance_full).
 !> Indices are 1-based; observation index arguments default to the last observation.
 !>
-!> Factor attribution (predicted/realized/rolling) is delegated to skfolio.attribution, which
-!> is translated on another branch (containers-attribution): the corresponding procedures here
-!> are stubs raising skf_not_implemented until that module is available.
+!> Factor attribution (predicted/realized/rolling) is delegated to skf_attribution
+!> (skfolio.attribution).
 module skf_factor_model
-use skf_kinds, only: dp, nan, is_nan, is_finite, raise_error, skf_warn, skf_value_error, &
-   skf_not_implemented
+use skf_kinds, only: dp, nan, is_nan, is_finite, raise_error, skf_warn, skf_value_error
 use skf_prior_base, only: base_factor_structure
 use skf_covariance_sqrt, only: covariance_sqrt, make_covariance_sqrt
 use skf_family_constraint_basis, only: family_constraint_basis
@@ -27,6 +25,9 @@ use skf_stats, only: safe_divide, safe_cholesky, cov_to_corr, cs_spearman_correl
    cs_weighting_identity
 use skf_linalg, only: lu_solve, pinv, eye
 use skf_linalg_extra, only: eigvalsh
+use skf_attribution, only: attribution, rolling_attribution, predicted_factor_attribution, &
+   realized_factor_attribution, rolling_realized_factor_attribution, &
+   attr_fcb => family_constraint_basis, make_attr_fcb => make_family_constraint_basis
 implicit none
 private
 public :: factor_model, name_len, currency_family, resolve_factor_subset, cs_kurtosis, &
@@ -779,6 +780,7 @@ real(kind=dp), allocatable, intent(out) :: x(:, :, :), f(:, :), e(:, :), w(:, :)
 logical, intent(out) :: has_w
 integer :: lag, n
 logical, allocatable :: mask(:)
+type(family_constraint_basis) :: bl
 call require(allocated(self%exposures), 'cs_regression_scores', 'exposures')
 call require(allocated(self%factor_returns), 'cs_regression_scores', 'factor_returns')
 call require(allocated(self%idio_returns), 'cs_regression_scores', 'idio_returns')
@@ -790,14 +792,14 @@ e = self%idio_returns(lag + 1:, :)
 has_w = allocated(self%regression_weights)
 if (has_w) w = self%regression_weights(lag + 1:, :)
 if (allocated(self%family_constraint_basis)) then
-   associate (b => self%family_constraint_basis)
-      if (lag > 0) then
-         x = b%slice_observations(1, b%n_observations() - lag)%reduce_exposures(x)
-      else
-         x = b%reduce_exposures(x)
-      end if
-      f = b%reduce_factor_returns(f)
-   end associate
+   if (lag > 0) then
+      bl = self%family_constraint_basis%slice_observations(1, &
+         self%family_constraint_basis%n_observations() - lag)
+   else
+      bl = self%family_constraint_basis
+   end if
+   x = bl%reduce_exposures(x)
+   f = self%family_constraint_basis%reduce_factor_returns(f)
 end if
 mask = regression_mask(self)
 if (.not. all(mask)) then
@@ -1148,42 +1150,187 @@ end function fm_exposure_stability
 
 ! ------------------------------------------------------------------- attribution
 
-!> ex-ante factor attribution (skfolio.attribution.predicted_factor_attribution): not yet
-!> available, the attribution module is translated on the containers-attribution branch
-subroutine fm_predicted_attribution(self, weights, annualization_factor, stat)
+!> dense family basis of skf_attribution from the compact FamilyConstraintBasis
+function attribution_basis(self) result(ab)
 class(factor_model), intent(in) :: self
+type(attr_fcb) :: ab
+integer, allocatable :: family_of(:), dropped(:)
+integer :: f
+allocate (family_of(self%family_constraint_basis%n_full_factors))
+family_of = 0
+dropped = self%family_constraint_basis%dropped_full_indices()
+do f = 1, self%family_constraint_basis%n_constraints()
+   family_of(self%family_constraint_basis%family_constraints(f)%full_factor_indices) = f
+end do
+ab = make_attr_fcb(family_of, dropped, self%family_constraint_basis%constraint_ratios)
+end function attribution_basis
+
+function asset_labels(self) result(an)
+class(factor_model), intent(in) :: self
+character(len=name_len), allocatable :: an(:)
+integer :: i
+if (allocated(self%asset_names)) then
+   an = self%asset_names
+else
+   allocate (an(self%n_assets()))
+   do i = 1, size(an)
+      write (an(i), '(a,i0)') 'x', i - 1
+   end do
+end if
+end function asset_labels
+
+!> ex-ante (predicted) factor volatility and return attribution
+!> (skfolio.attribution.predicted_factor_attribution through skf_attribution)
+subroutine fm_predicted_attribution(self, attr, weights, annualization_factor, &
+   compute_asset_breakdowns, stat)
+class(factor_model), intent(in) :: self
+type(attribution), intent(out) :: attr
 real(kind=dp), intent(in) :: weights(:)
 real(kind=dp), intent(in), optional :: annualization_factor
+logical, intent(in), optional :: compute_asset_breakdowns
 integer, intent(out), optional :: stat
-if (size(weights) /= self%n_assets()) continue
-if (present(annualization_factor)) continue
-call raise_error(skf_not_implemented, 'FactorModel.predicted_attribution requires '// &
-   'skfolio.attribution (containers-attribution branch), not yet merged', stat)
+character(len=name_len), allocatable :: an(:)
+an = asset_labels(self)
+if (allocated(self%idio_covariance_diag)) then
+   call predicted_factor_attribution(attr, weights, self%loading_matrix, &
+      self%factor_covariance, an, self%factor_names, idio_variances=self%idio_covariance_diag, &
+      factor_families=self%factor_families, factor_mu=self%factor_mu, idio_mu=self%idio_mu, &
+      annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, stat=stat)
+else
+   call predicted_factor_attribution(attr, weights, self%loading_matrix, &
+      self%factor_covariance, an, self%factor_names, &
+      idio_covariance=self%idio_covariance_full, factor_families=self%factor_families, &
+      factor_mu=self%factor_mu, idio_mu=self%idio_mu, &
+      annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, stat=stat)
+end if
 end subroutine fm_predicted_attribution
 
-!> realized factor attribution (skfolio.attribution.realized_factor_attribution): stub
-subroutine fm_realized_attribution(self, weights, portfolio_returns, annualization_factor, stat)
+!> check the inputs of the realized attributions; uncertainty (default true) requires
+!> regression_weights and idio_variances
+logical function attribution_uncertainty(self, caller, compute_uncertainty, stat) result(unc)
 class(factor_model), intent(in) :: self
-real(kind=dp), intent(in) :: weights(:), portfolio_returns(:)
-real(kind=dp), intent(in), optional :: annualization_factor
+character(len=*), intent(in) :: caller
+logical, intent(in), optional :: compute_uncertainty
 integer, intent(out), optional :: stat
-if (size(weights) + size(portfolio_returns) /= self%n_assets()) continue
-if (present(annualization_factor)) continue
-call raise_error(skf_not_implemented, 'FactorModel.realized_attribution requires '// &
-   'skfolio.attribution (containers-attribution branch), not yet merged', stat)
+if (present(stat)) stat = 0
+call require(allocated(self%factor_returns), caller, 'factor_returns')
+call require(allocated(self%exposures), caller, 'exposures')
+call require(allocated(self%idio_returns), caller, 'idio_returns')
+unc = .true.
+if (present(compute_uncertainty)) unc = compute_uncertainty
+if (unc .and. .not. (allocated(self%regression_weights) .and. &
+   allocated(self%idio_variances))) call raise_error(skf_value_error, &
+   '`compute_uncertainty=True` requires both `regression_weights` and `idio_variances` to '// &
+   'be available in the factor model.', stat)
+end function attribution_uncertainty
+
+!> realized (ex-post) factor attribution with weights(n_assets) or weights_2d(n_obs, n_assets)
+!> (skfolio.attribution.realized_factor_attribution through skf_attribution)
+subroutine fm_realized_attribution(self, attr, portfolio_returns, weights, weights_2d, &
+   annualization_factor, compute_asset_breakdowns, compute_uncertainty, stat)
+class(factor_model), intent(in) :: self
+type(attribution), intent(out) :: attr
+real(kind=dp), intent(in) :: portfolio_returns(:)
+real(kind=dp), intent(in), optional :: weights(:), weights_2d(:, :)
+real(kind=dp), intent(in), optional :: annualization_factor
+logical, intent(in), optional :: compute_asset_breakdowns, compute_uncertainty
+integer, intent(out), optional :: stat
+logical :: unc
+integer :: ierr
+unc = attribution_uncertainty(self, 'realized_attribution', compute_uncertainty, ierr)
+if (ierr /= 0) then
+   call raise_error(ierr, '`compute_uncertainty=True` requires both `regression_weights` '// &
+      'and `idio_variances` to be available in the factor model.', stat)
+   return
+end if
+if (.not. unc) then
+   call realized_factor_attribution(attr, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, factor_families=self%factor_families, &
+      exposure_lag=self%exposure_lag, annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, compute_uncertainty=.false., &
+      stat=stat)
+else if (allocated(self%family_constraint_basis)) then
+   call realized_factor_attribution(attr, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, factor_families=self%factor_families, &
+      exposure_lag=self%exposure_lag, idio_variances=self%idio_variances, &
+      regression_weights=self%regression_weights, family_basis=attribution_basis(self), &
+      annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, compute_uncertainty=.true., stat=stat)
+else
+   call realized_factor_attribution(attr, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, factor_families=self%factor_families, &
+      exposure_lag=self%exposure_lag, idio_variances=self%idio_variances, &
+      regression_weights=self%regression_weights, annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, compute_uncertainty=.true., stat=stat)
+end if
 end subroutine fm_realized_attribution
 
-!> rolling realized factor attribution: stub
-subroutine fm_rolling_realized_attribution(self, weights, portfolio_returns, window_size, step,&
-   stat)
+!> rolling realized factor attribution over windows of window_size (default 60) advancing
+!> by step (default 21) (skfolio.attribution.rolling_realized_factor_attribution)
+subroutine fm_rolling_realized_attribution(self, res, portfolio_returns, weights, weights_2d, &
+   annualization_factor, window_size, step, compute_asset_breakdowns, &
+   compute_asset_factor_contribs, compute_uncertainty, stat)
 class(factor_model), intent(in) :: self
-real(kind=dp), intent(in) :: weights(:), portfolio_returns(:)
+type(rolling_attribution), intent(out) :: res
+real(kind=dp), intent(in) :: portfolio_returns(:)
+real(kind=dp), intent(in), optional :: weights(:), weights_2d(:, :)
+real(kind=dp), intent(in), optional :: annualization_factor
 integer, intent(in), optional :: window_size, step
+logical, intent(in), optional :: compute_asset_breakdowns, compute_asset_factor_contribs, &
+   compute_uncertainty
 integer, intent(out), optional :: stat
-if (size(weights) + size(portfolio_returns) /= self%n_assets()) continue
-if (present(window_size) .or. present(step)) continue
-call raise_error(skf_not_implemented, 'FactorModel.rolling_realized_attribution requires '// &
-   'skfolio.attribution (containers-attribution branch), not yet merged', stat)
+logical :: unc
+character(len=name_len), allocatable :: obs(:)
+integer :: i, ierr
+unc = attribution_uncertainty(self, 'rolling_realized_attribution', compute_uncertainty, ierr)
+if (ierr /= 0) then
+   call raise_error(ierr, '`compute_uncertainty=True` requires both `regression_weights` '// &
+      'and `idio_variances` to be available in the factor model.', stat)
+   return
+end if
+if (allocated(self%observations)) then
+   obs = self%observations
+else
+   allocate (obs(size(self%factor_returns, 1)))
+   do i = 1, size(obs)
+      write (obs(i), '(i0)') i - 1
+   end do
+end if
+if (.not. unc) then
+   call rolling_realized_factor_attribution(res, obs, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, window_size=window_size, step=step, &
+      factor_families=self%factor_families, exposure_lag=self%exposure_lag, &
+      annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, &
+      compute_asset_factor_contribs=compute_asset_factor_contribs, &
+      compute_uncertainty=.false., stat=stat)
+else if (allocated(self%family_constraint_basis)) then
+   call rolling_realized_factor_attribution(res, obs, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, window_size=window_size, step=step, &
+      factor_families=self%factor_families, exposure_lag=self%exposure_lag, &
+      idio_variances=self%idio_variances, regression_weights=self%regression_weights, &
+      family_basis=attribution_basis(self), annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, &
+      compute_asset_factor_contribs=compute_asset_factor_contribs, compute_uncertainty=.true., &
+      stat=stat)
+else
+   call rolling_realized_factor_attribution(res, obs, asset_labels(self), self%factor_names, &
+      self%factor_returns, portfolio_returns, self%idio_returns, exposures_3d=self%exposures, &
+      weights=weights, weights_2d=weights_2d, window_size=window_size, step=step, &
+      factor_families=self%factor_families, exposure_lag=self%exposure_lag, &
+      idio_variances=self%idio_variances, regression_weights=self%regression_weights, &
+      annualization_factor=annualization_factor, &
+      compute_asset_breakdowns=compute_asset_breakdowns, &
+      compute_asset_factor_contribs=compute_asset_factor_contribs, compute_uncertainty=.true., &
+      stat=stat)
+end if
 end subroutine fm_rolling_realized_attribution
 
 ! ------------------------------------------------------------------- NaN statistics
