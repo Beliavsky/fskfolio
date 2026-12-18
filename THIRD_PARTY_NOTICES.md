@@ -12,7 +12,14 @@ provided for testing and example purposes only.
 `src/skf_clarabel*.f90` translate the interior-point algorithm of Clarabel.rs,
 Copyright (c) Paul Goulart, Yuwen Chen and contributors, Apache License 2.0
 (`LICENSES/Clarabel-Apache-2.0.txt`). The sparse LDL^T factorization follows
-QDLDL (Apache License 2.0).
+QDLDL (Apache License 2.0). `src/skf_sparse.f90`, `src/skf_qdldl.f90` and
+`src/skf_clarabel_dense.f90` also translate parts of Clarabel.rs (src/algebra, src/qdldl).
+
+## AMD (BSD 3-Clause)
+
+`src/skf_amd.f90` translates the Rust crate amd 0.2.2, Copyright (c) 2011-2022 Richard W.
+Lincoln, a port of SuiteSparse AMD, Copyright (c) 1996-2015 Timothy A. Davis, Patrick R.
+Amestoy and Iain S. Duff. License text: `LICENSES/AMD-BSD-3-Clause.txt`.
 
 ## Code reused from the author's MIT-licensed Fortran projects
 
