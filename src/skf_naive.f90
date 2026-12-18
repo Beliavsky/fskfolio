@@ -1,13 +1,13 @@
 !> Translation of skfolio/optimization/naive/_naive.py: the naive allocations EqualWeighted,
 !> InverseVolatility (inverse of the prior's volatilities, default prior EmpiricalPrior) and
-!> Random (uniform Dirichlet weights, from the Fortran random number generator; call
-!> random_seed to make them reproducible).
+!> Random (uniform Dirichlet weights from skf_random's generator, seeded by random_state;
+!> numpy's draws cannot be reproduced).
 module skf_naive
 use skf_kinds, only: dp, is_finite, skf_value_error
 use skf_optimization_base, only: base_optimization
 use skf_prior_base, only: base_prior
 use skf_empirical_prior, only: empirical_prior
-use skf_stats, only: rand_weights_dirichlet
+use skf_random, only: random_generator
 implicit none
 private
 public :: equal_weighted, inverse_volatility, random
@@ -29,6 +29,10 @@ end type inverse_volatility
 
 !> random weights drawn uniformly over the simplex (Dirichlet(1, ..., 1))
 type, extends(base_optimization) :: random
+   !> seed of the generator, applied at the first fit (negative: seeded from the clock)
+   integer :: random_state = -1
+   type(random_generator) :: rng
+   logical :: seeded = .false.
 contains
    procedure :: fit_impl => rnd_fit_impl
    procedure :: class_name => rnd_class_name
@@ -103,8 +107,15 @@ real(kind=dp), intent(in) :: x(:, :)
 real(kind=dp), intent(in), optional :: y(:, :)
 integer, intent(out) :: stat
 character(len=:), allocatable, intent(out) :: errmsg
+real(kind=dp), allocatable :: alpha(:)
 stat = 0
-self%weights = rand_weights_dirichlet(size(x, 2))
+if (.not. self%seeded) then
+   call self%rng%seed(self%random_state)
+   self%seeded = .true.
+end if
+allocate (alpha(size(x, 2)))
+alpha = 1.0_dp
+self%weights = self%rng%dirichlet(alpha)
 end subroutine rnd_fit_impl
 
 end module skf_naive

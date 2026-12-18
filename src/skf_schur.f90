@@ -62,23 +62,7 @@ if (.not. (self%gamma >= 0.0_dp .and. self%gamma <= 1.0_dp)) then
    stat = skf_value_error
    errmsg = 'gamma must be between 0 and 1.'
 end if
-end !> the seriated fit, with effective_gamma 0 for a single investable asset
-subroutine schur_fit_impl(self, x, y, stat, errmsg)
-class(schur_complementary), intent(inout) :: self
-real(kind=dp), intent(in) :: x(:, :)
-real(kind=dp), intent(in), optional :: y(:, :)
-integer, intent(out) :: stat
-character(len=:), allocatable, intent(out) :: errmsg
-call bso_fit_impl(self, x, y, stat, errmsg)
-if (stat /= 0) then
-   self%has_effective_gamma = .false.
-else if (size(self%seriation_estimator%ordering) == 1) then
-   self%effective_gamma = 0.0_dp
-   self%has_effective_gamma = .true.
-end if
-end subroutine schur_fit_impl
-
-subroutine schur_validate_params
+end subroutine schur_validate_params
 
 !> A - gamma B D^-1 B' corrected by (I - gamma B D^-1 M')^-1 and symmetrized
 function schur_augmentation(a, b, d, gamma) result(a_aug)

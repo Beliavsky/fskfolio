@@ -4,7 +4,8 @@
 !> estimators, which fit a codependence matrix and the derived distance matrix
 !> (components codependence and distance, skfolio's codependence_ and distance_).
 !> Kendall's tau-b and Spearman's rank correlation are computed as pandas/scipy do
-!> (tau-b with ties, Spearman as the Pearson correlation of average ranks); the histograms
+!> (tau-b with ties from skf_special, Spearman as the Pearson correlation of average ranks);
+!> the histograms
 !> and the mutual information follow numpy.histogram/histogram2d and
 !> sklearn.metrics.mutual_info_score.
 !> GraphDistance takes the graph at the last observation as a dense adjacency matrix
@@ -19,12 +20,13 @@ use skf_stats, only: cov_to_corr, assert_is_symmetric, symmetrize, &
 use skf_linalg_extra, only: argsort
 use skf_moments_base, only: base_covariance_estimator
 use skf_covariance, only: gerber_covariance
+use skf_special, only: kendall_tau
 implicit none
 private
 public :: base_distance, pearson_distance, kendall_distance, spearman_distance, &
    covariance_distance, distance_correlation, mutual_information, graph_distance
 public :: corr_to_distance, cov_to_distance, pearson_corrcoef, kendall_corr, spearman_corr, &
-   rank_average, kendall_tau, distance_correlation_value, histogram_counts, &
+   rank_average, distance_correlation_value, histogram_counts, &
    histogram2d_counts, mutual_info_score, entropy, numpy_linspace, nbins_freedman, nbins_knuth
 
 !> base type of the distance estimators (skfolio BaseDistance)
@@ -300,35 +302,6 @@ do j = 1, m
 end do
 end function spearman_corr
 
-!> Kendall's tau-b of two samples (scipy.stats.kendalltau): (concordant - discordant)
-!> over sqrt of the numbers of pairs untied in x and in y
-real(kind=dp) function kendall_tau(x, y) result(tau)
-real(kind=dp), intent(in) :: x(:), y(:)
-integer(int64) :: s, nx, ny
-integer :: n, i, j, sx, sy
-n = size(x)
-s = 0
-nx = 0
-ny = 0
-do i = 1, n - 1
-   do j = i + 1, n
-      sx = int(sign(1.0_dp, x(i) - x(j)))
-      if (x(i) == x(j)) sx = 0
-      sy = int(sign(1.0_dp, y(i) - y(j)))
-      if (y(i) == y(j)) sy = 0
-      s = s + sx*sy
-      if (sx /= 0) nx = nx + 1
-      if (sy /= 0) ny = ny + 1
-   end do
-end do
-if (nx == 0 .or. ny == 0) then
-   tau = nan()
-   return
-end if
-tau = real(s, dp)/sqrt(real(nx, dp))/sqrt(real(ny, dp))
-tau = min(1.0_dp, max(-1.0_dp, tau))
-end function kendall_tau
-
 !> Kendall tau-b correlation matrix of the columns of x (pandas corr(method='kendall'))
 function kendall_corr(x) result(c)
 real(kind=dp), intent(in) :: x(:, :)
@@ -339,7 +312,7 @@ allocate (c(m, m))
 do j = 1, m
    c(j, j) = 1.0_dp
    do i = 1, j - 1
-      c(i, j) = kendall_tau(x(:, i), x(:, j))
+      call kendall_tau(x(:, i), x(:, j), c(i, j))
       c(j, i) = c(i, j)
    end do
 end do

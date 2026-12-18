@@ -19,7 +19,8 @@ use skf_seriation, only: base_seriation, hierarchical_seriation
 use skf_stats, only: assert_is_symmetric, failed
 implicit none
 private
-public :: base_seriated_optimization, bso_fit_impl, portfolio_risk, unitary_risks, convert_weight_bounds, &
+public :: base_seriated_optimization, bso_fit_impl, portfolio_risk, unitary_risks, &
+   convert_weight_bounds, &
    apply_weight_constraints_to_split_factor, check_investable_weight_bounds, &
    check_investable_distances, fit_distance_from_prior, prepare_investable, &
    investable_costs, weight_bounds_tol, index_list, bisect_items

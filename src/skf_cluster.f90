@@ -7,11 +7,15 @@
 !> labels are 0-based as in skfolio. The agglomeration repeatedly merges the closest pair
 !> of clusters with scipy's Lance-Williams update formulas, keeping each merged cluster in the
 !> slot of its higher-indexed member as scipy's nn_chain/fast_linkage do, then sorts the
-!> merges by distance and relabels them (scipy's label step); this gives scipy's linkage for
-!> all methods (up to ties in distances).
-!> The optimal leaf ordering (Bar-Joseph et al. 2001) is adapted from SciFort's
-!> cluster_hierarchy.f90 (c:\fortran\public_domain\github\scifort, MIT).
+!> merges by distance and relabels them (scipy's label step), except for centroid and median
+!> whose merges are kept in their order (scipy's fast_linkage); this gives scipy's linkage
+!> for all methods (up to ties in distances).
+!> The optimal leaf ordering reproduces scipy's _optimal_leaf_ordering.pyx (which orients each
+!> merge by its own best pair of outer leaves, so its result can differ from the exact optimum).
+!> The overall structure was adapted from SciFort's cluster_hierarchy.f90
+!> (c:\fortran\public_domain\github\scifort, MIT).
 module skf_cluster
+use, intrinsic :: iso_fortran_env, only: sp => real32
 use skf_kinds, only: dp, is_finite, raise_error, skf_value_error
 use skf_linalg_extra, only: argsort
 use skf_stats, only: assert_is_distance, compute_optimal_n_clusters, failed
@@ -39,12 +43,6 @@ type :: hierarchical_clustering
 contains
    procedure :: fit => hc_fit
 end type hierarchical_clustering
-
-type :: ordering_state
-   integer, allocatable :: leaves(:)
-   real(kind=dp), allocatable :: cost(:, :)
-   integer, allocatable :: bridge_left(:, :), bridge_right(:, :)
-end type ordering_state
 
 contains
 
@@ -111,7 +109,7 @@ integer, intent(in), optional :: method
 logical, intent(in), optional :: optimal_ordering
 integer, intent(out), optional :: stat
 real(kind=dp), allocatable :: z(:, :)
-real(kind=dp), allocatable :: d(:, :), zs(:, :)
+real(kind=dp), allocatable :: d(:, :), zs(:, :), zf(:, :)
 real(kind=dp), allocatable :: sz(:)
 logical, allocatable :: active(:)
 integer, allocatable :: order(:), parent(:), slot_id(:)
@@ -133,7 +131,8 @@ if (.not. all(is_finite(y))) then
    allocate (z(0, 4))
    return
 end if
-allocate (d(n, n), sz(n), active(n), zs(n - 1, 4))
+allocate (d(n, n), sz(n), active(n), zs(n - 1, 4), zf(n - 1, 4), slot_id(n))
+slot_id = [(i - 1, i=1, n)]
 d = 0.0_dp
 k = 0
 do i = 1, n - 1
@@ -162,6 +161,10 @@ do step = 1, n - 1
    end do
    ! merged cluster stored in slot b (a < b), as scipy
    zs(step, :) = [real(a - 1, dp), real(b - 1, dp), best, sz(a) + sz(b)]
+   ! fast_linkage (centroid, median): rows hold the cluster ids, in merge order
+   zf(step, :) = [real(min(slot_id(a), slot_id(b)), dp), real(max(slot_id(a), slot_id(b)), dp), &
+      best, sz(a) + sz(b)]
+   slot_id(b) = n + step - 1
    do i = 1, n
       if (.not. active(i) .or. i == a .or. i == b) cycle
       d(i, b) = lw_update(meth, d(a, i), d(b, i), best, sz(a), sz(b), sz(i))
@@ -170,14 +173,18 @@ do step = 1, n - 1
    sz(b) = sz(a) + sz(b)
    active(a) = .false.
 end do
-! sort by distance (stable) and relabel with a union-find on slots (scipy label())
+if (meth == linkage_centroid .or. meth == linkage_median) then
+   z = zf
+   if (present(optimal_ordering)) then
+      if (optimal_ordering) z = optimal_leaf_ordering(z, y)
+   end if
+   return
+end if
+! nn_chain / MST: sort by distance (stable) and relabel with a union-find on slots (scipy label())
 order = argsort(zs(:, 3))
 zs = zs(order, :)
-allocate (z(n - 1, 4), parent(2*n - 1), slot_id(n))
+allocate (z(n - 1, 4), parent(2*n - 1))
 parent = [(i, i=1, 2*n - 1)]
-do i = 1, n
-   slot_id(i) = i
-end do
 sz = 1.0_dp
 do step = 1, n - 1
    ra = find_root(parent, nint(zs(step, 1)) + 1)
@@ -345,113 +352,141 @@ do while (k >= 1)
 end do
 end subroutine cluster_monocrit
 
-!> scipy.cluster.hierarchy.optimal_leaf_ordering(z, y): z with children swapped so that the
-!> sum of the distances between adjacent leaves is minimal
+!> scipy.cluster.hierarchy.optimal_leaf_ordering(z, y), reproducing scipy's
+!> _optimal_leaf_ordering.pyx: in the leaf order of z, each merge computes the minimal
+!> adjacent-distance cost M(u, w) (single precision, as scipy) of every pair of outer leaves
+!> and orients its two children by its own best pair; a merge's children are finally swapped
+!> when an odd number of its ancestors (or itself) requested a swap
 function optimal_leaf_ordering(z, y) result(ordered)
 real(kind=dp), intent(in) :: z(:, :)
 real(kind=dp), intent(in) :: y(:)
 real(kind=dp), allocatable :: ordered(:, :)
-real(kind=dp), allocatable :: dist(:, :)
-type(ordering_state), allocatable :: state(:)
-integer :: n, m, k, a, b, sa, sb, np, i, j, p, q, best_k, best_l, best_p, best_q
-real(kind=dp) :: candidate, best, best_total
+real(kind=dp), allocatable :: dfull(:, :), sd(:, :)
+real(kind=sp), allocatable :: mm(:, :)
+integer, allocatable :: leaves(:), pos(:), sz(:, :), rng(:, :), swap_status(:, :, :), &
+   must_swap(:), uc(:), mc(:), wc(:), kc(:), parent(:)
+integer :: n, i, j, k, vl, vr, nu, nw, sl, sr, u, w, mi, ki, best_u, best_w, nd, cnt
+real(kind=sp) :: min_km, cur, cand, s
 n = size(z, 1) + 1
-allocate (dist(n, n), state(2*n - 1))
-dist = 0.0_dp
-m = 0
+allocate (dfull(n, n))
+dfull = 0.0_dp
+k = 0
 do i = 1, n - 1
    do j = i + 1, n
-      m = m + 1
-      dist(i, j) = y(m)
-      dist(j, i) = y(m)
+      k = k + 1
+      dfull(i, j) = y(k)
+      dfull(j, i) = y(k)
+   end do
+end do
+leaves = leaves_list(z) + 1
+allocate (pos(n))
+do i = 1, n
+   pos(leaves(i)) = i
+end do
+sd = dfull(leaves, leaves)
+! sorted linkage (1-based ids; leaves replaced by their sorted positions) and cluster ranges
+allocate (sz(n - 1, 2), rng(2*n - 1, 2))
+do i = 1, n - 1
+   do j = 1, 2
+      sz(i, j) = nint(z(i, j)) + 1
+      if (sz(i, j) <= n) sz(i, j) = pos(sz(i, j))
    end do
 end do
 do i = 1, n
-   state(i)%leaves = [i]
-   allocate (state(i)%cost(1, 1))
-   state(i)%cost(1, 1) = 0.0_dp
+   rng(i, :) = [i, i]
 end do
-do k = 1, n - 1
-   a = nint(z(k, 1)) + 1
-   b = nint(z(k, 2)) + 1
-   sa = size(state(a)%leaves)
-   sb = size(state(b)%leaves)
-   np = sa + sb
-   state(n + k)%leaves = [state(a)%leaves, state(b)%leaves]
-   allocate (state(n + k)%cost(np, np), state(n + k)%bridge_left(sa, sb), &
-      state(n + k)%bridge_right(sa, sb))
-   state(n + k)%cost = huge(1.0_dp)
-   do i = 1, sa
-      do j = 1, sb
-         best = huge(1.0_dp)
-         best_k = 0
-         best_l = 0
-         do p = 1, sa
-            if (state(a)%cost(i, p) == huge(1.0_dp)) cycle
-            do q = 1, sb
-               if (state(b)%cost(q, j) == huge(1.0_dp)) cycle
-               candidate = state(a)%cost(i, p) + &
-                  dist(state(a)%leaves(p), state(b)%leaves(q)) + state(b)%cost(q, j)
-               if (candidate < best) then
-                  best = candidate
-                  best_k = p
-                  best_l = q
-               end if
+do i = 1, n - 1
+   rng(n + i, 1) = rng(sz(i, 1), 1)
+   rng(n + i, 2) = rng(sz(i, 2), 2)
+end do
+allocate (mm(n, n), swap_status(n, n, 2), must_swap(n - 1), uc(2), mc(2), wc(2), kc(2))
+mm = 0.0_sp
+swap_status = 0
+must_swap = 0
+do i = 1, n - 1
+   vl = sz(i, 1)
+   vr = sz(i, 2)
+   if (vl <= n) then
+      nu = 1
+      uc(1) = vl
+      mc(1) = vl
+   else
+      nu = 2
+      uc = [sz(vl - n, 1), sz(vl - n, 2)]
+      mc = [sz(vl - n, 2), sz(vl - n, 1)]
+   end if
+   if (vr <= n) then
+      nw = 1
+      wc(1) = vr
+      kc(1) = vr
+   else
+      nw = 2
+      wc = [sz(vr - n, 2), sz(vr - n, 1)]
+      kc = [sz(vr - n, 1), sz(vr - n, 2)]
+   end if
+   do sl = 1, nu
+      do sr = 1, nw
+         min_km = 1073741824.0_sp
+         do mi = rng(mc(sl), 1), rng(mc(sl), 2)
+            do ki = rng(kc(sr), 1), rng(kc(sr), 2)
+               if (sd(mi, ki) < min_km) min_km = real(sd(mi, ki), sp)
             end do
          end do
-         state(n + k)%cost(i, sa + j) = best
-         state(n + k)%cost(sa + j, i) = best
-         state(n + k)%bridge_left(i, j) = state(a)%leaves(best_k)
-         state(n + k)%bridge_right(i, j) = state(b)%leaves(best_l)
+         do u = rng(uc(sl), 1), rng(uc(sl), 2)
+            do w = rng(wc(sr), 1), rng(wc(sr), 2)
+               cur = 1073741824.0_sp
+               do mi = rng(mc(sl), 1), rng(mc(sl), 2)
+                  do ki = rng(kc(sr), 1), rng(kc(sr), 2)
+                     s = mm(u, mi) + mm(w, ki)
+                     cand = real(real(s, dp) + sd(mi, ki), sp)
+                     if (cand < cur) cur = cand
+                  end do
+               end do
+               mm(u, w) = cur
+               mm(w, u) = cur
+               swap_status(u, w, :) = [sl - 1, sr - 1]
+               swap_status(w, u, :) = [sl - 1, sr - 1]
+            end do
+         end do
       end do
    end do
-   deallocate (state(a)%cost, state(b)%cost)
+   cur = 1073741824.0_sp
+   best_u = rng(vl, 1)
+   best_w = rng(vr, 1)
+   do u = rng(vl, 1), rng(vl, 2)
+      do w = rng(vr, 1), rng(vr, 2)
+         if (mm(u, w) < cur) then
+            cur = mm(u, w)
+            best_u = u
+            best_w = w
+         end if
+      end do
+   end do
+   if (vl > n) must_swap(vl - n) = swap_status(best_u, best_w, 1)
+   if (vr > n) must_swap(vr - n) = swap_status(best_u, best_w, 2)
 end do
-best_total = huge(1.0_dp)
-best_p = 0
-best_q = 0
-do i = 1, n
-   do j = 1, n
-      if (state(2*n - 1)%cost(i, j) < best_total) then
-         best_total = state(2*n - 1)%cost(i, j)
-         best_p = i
-         best_q = j
-      end if
+! swap a merge when an odd number of its ancestors-or-self must swap
+allocate (parent(n - 1))
+parent = 0
+do i = 1, n - 1
+   do j = 1, 2
+      if (sz(i, j) > n) parent(sz(i, j) - n) = i
    end do
 end do
 ordered = z
-call orient_tree(ordered, state, 2*n - 1, state(2*n - 1)%leaves(best_p), &
-   state(2*n - 1)%leaves(best_q), n)
+do i = 1, n - 1
+   cnt = 0
+   nd = i
+   do while (nd > 0)
+      cnt = cnt + must_swap(nd)
+      nd = parent(nd)
+   end do
+   if (mod(cnt, 2) == 1) then
+      ordered(i, 1) = z(i, 2)
+      ordered(i, 2) = z(i, 1)
+   end if
+end do
 end function optimal_leaf_ordering
-
-!> trace back the optimal ordering, swapping the children of the merges (1-based node ids)
-recursive subroutine orient_tree(z, state, node, first, last, n)
-real(kind=dp), intent(inout) :: z(:, :)
-type(ordering_state), intent(in) :: state(:)
-integer, intent(in) :: node, first, last, n
-integer :: a, b, sa, i, j, left_end, right_start
-real(kind=dp) :: tmp
-if (node <= n) return
-a = nint(z(node - n, 1)) + 1
-b = nint(z(node - n, 2)) + 1
-sa = size(state(a)%leaves)
-i = findloc(state(node)%leaves, first, dim=1)
-j = findloc(state(node)%leaves, last, dim=1)
-if (i <= sa) then
-   left_end = state(node)%bridge_left(i, j - sa)
-   right_start = state(node)%bridge_right(i, j - sa)
-   call orient_tree(z, state, a, first, left_end, n)
-   call orient_tree(z, state, b, right_start, last, n)
-else
-   left_end = state(node)%bridge_left(j, i - sa)
-   right_start = state(node)%bridge_right(j, i - sa)
-   tmp = z(node - n, 1)
-   z(node - n, 1) = z(node - n, 2)
-   z(node - n, 2) = tmp
-   call orient_tree(z, state, b, first, right_start, n)
-   call orient_tree(z, state, a, left_end, last, n)
-end if
-end subroutine orient_tree
 
 !> fit on a distance matrix x(n_assets, n_assets)
 subroutine hc_fit(self, x, stat)
