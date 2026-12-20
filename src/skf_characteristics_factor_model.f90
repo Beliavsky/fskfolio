@@ -651,6 +651,7 @@ if (allocated(lag_mcap)) then
 else
    wm = cap_weights_from_mask(self%regression_mcap_power, weight_mask=eligible)
 end if
+call reset_cs(self%cs_regressor)
 call self%cs_regressor%fit(lag_x, ret, wm)
 idio = ret - self%cs_regressor%predict(lag_x)
 coef = self%cs_regressor%coef
@@ -688,6 +689,7 @@ do t = 1, nt
 end do
 weights = lam*ivw + (1.0_dp - lam)*wm
 where (.not. eligible) weights = 0.0_dp
+call reset_cs(self%cs_regressor)
 call self%cs_regressor%fit(lag_x, ret, weights)
 idio = ret - self%cs_regressor%predict(lag_x)
 coef = self%cs_regressor%coef
@@ -725,10 +727,10 @@ end do
 latest = iv(size(iv, 1), :)
 cov = corr_to_cov(corr, sqrt(latest))
 if (all(is_finite(latest))) then
-   cov = cov_nearest(cov)
+   cov = cov_nearest(cov, warn=.false.)
 else
    fi = pack([(i, i=1, n)], is_finite(latest))
-   if (size(fi) > 0) cov(fi, fi) = cov_nearest(cov(fi, fi))
+   if (size(fi) > 0) cov(fi, fi) = cov_nearest(cov(fi, fi), warn=.false.)
 end if
 end subroutine idio_covariance
 
@@ -753,10 +755,19 @@ if (.not. any(w2 > 0.0_dp)) return
 x3 = reshape(b, [1, size(b, 1), size(b, 2)])
 y2 = reshape(alpha, [1, size(alpha)])
 allocate (reg, source=self%cs_regressor)
+call reset_cs(reg)
 call reg%fit(x3, y2, w2)
 g = reg%coef(1, :)
 pred = reg%predict(x3)
 orth = alpha - pred(1, :)
 end subroutine decompose_alpha
+
+!> drop the fitted attributes of a cross-sectional regressor before refitting it
+subroutine reset_cs(reg)
+class(base_cs_linear_model), intent(inout) :: reg
+if (allocated(reg%coef)) deallocate (reg%coef)
+if (allocated(reg%intercept)) deallocate (reg%intercept)
+if (allocated(reg%n_valid_assets)) deallocate (reg%n_valid_assets)
+end subroutine reset_cs
 
 end module skf_characteristics_factor_model

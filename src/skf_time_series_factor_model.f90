@@ -152,7 +152,8 @@ associate (fd => self%factor_prior_estimator%return_distribution)
       iv(i) = sum((idio(:, i) - sum(idio(:, i))/n)**2)/(n - 1)
       cov(i, i) = cov(i, i) + iv(i)
    end do
-   cov = cov_nearest(cov, higham=self%higham, higham_max_iteration=self%max_iteration)
+   cov = cov_nearest(cov, higham=self%higham, higham_max_iteration=self%max_iteration, &
+      warn=.false.)
    fm%observations = labels(n, '')
    if (allocated(self%asset_names)) then
       fm%asset_names = self%asset_names
