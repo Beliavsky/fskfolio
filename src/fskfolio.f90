@@ -69,6 +69,12 @@ use skf_lasso
 use skf_time_series_factor_model
 use skf_characteristics_factor_model
 use skf_synthetic_data
+use skf_factor_tools
+use skf_descriptor_base
+use skf_descriptors
+use skf_factor_exposure
+use skf_alpha
+use skf_alpha_evaluation
 implicit none
 public
 end module fskfolio
