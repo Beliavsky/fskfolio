@@ -75,6 +75,11 @@ use skf_descriptors
 use skf_factor_exposure
 use skf_alpha
 use skf_alpha_evaluation
+use skf_validation
+use skf_online_validation
+use skf_online_search
+use skf_covariance_forecast_evaluation
+use skf_grid_search
 implicit none
 public
 end module fskfolio

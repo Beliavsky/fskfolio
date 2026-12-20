@@ -37,7 +37,7 @@ found (or set the environment variable `FSKFOLIO_DATA` to the data folder).
 | Distance, clustering, seriation | `distance`, `cluster`, `seriation` | `skf_distance`, `skf_cluster`, `skf_seriation` |
 | Distributions | `distribution` | `skf_univariate`, `skf_copula`, `skf_vine_copula`, `skf_random` |
 | Pre-selection | `pre_selection` | `skf_pre_selection` |
-| Model selection | `model_selection` | `skf_walk_forward`, `skf_combinatorial`, `skf_randomized_cv`, `skf_cross_validation` |
+| Model selection | `model_selection` | `skf_walk_forward`, `skf_combinatorial`, `skf_randomized_cv`, `skf_validation`, `skf_online_validation`, `skf_online_search`, `skf_covariance_forecast_evaluation`, `skf_grid_search` |
 | Metrics | `metrics` | `skf_metrics` |
 | Containers | `containers` | `skf_asset_panel`, `skf_graph` |
 | Attribution | `attribution` | `skf_attribution` |
