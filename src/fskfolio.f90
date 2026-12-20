@@ -50,6 +50,14 @@ use skf_schur
 use skf_nco
 use skf_stacking
 use skf_cross_validation
+use skf_conic_builder
+use skf_convex_base
+use skf_mean_risk
+use skf_risk_budgeting
+use skf_maximum_diversification
+use skf_distributionally_robust
+use skf_benchmark_tracker
+use skf_uncertainty_set
 implicit none
 public
 end module fskfolio
