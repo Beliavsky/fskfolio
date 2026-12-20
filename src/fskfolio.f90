@@ -58,6 +58,17 @@ use skf_maximum_diversification
 use skf_distributionally_robust
 use skf_benchmark_tracker
 use skf_uncertainty_set
+use skf_covariance_sqrt
+use skf_family_constraint_basis, cfb_family_constraint_basis => family_constraint_basis, cfb_make_family_constraint_basis => make_family_constraint_basis
+use skf_factor_model
+use skf_black_litterman
+use skf_entropy_pooling
+use skf_powell
+use skf_opinion_pooling
+use skf_lasso
+use skf_time_series_factor_model
+use skf_characteristics_factor_model
+use skf_synthetic_data
 implicit none
 public
 end module fskfolio
