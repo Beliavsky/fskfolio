@@ -4,12 +4,13 @@
 !> optimization allocates between the clusters, using the out-of-sample returns of the
 !> cluster portfolios obtained by K-fold cross-validation (cv_folds, default 5 as skfolio's
 !> cv=None) or their in-sample returns (cv_ignore, skfolio's cv="ignore").
-!> skfolio's default inner and outer estimator is MeanRisk; here both must be given
+!> the default inner and outer estimator is MeanRisk (minimum variance), as in skfolio
 !> (any class(base_optimization) estimator). Combinatorial cross-validation (quantile,
 !> quantile_measure) and parallelism (n_jobs) are not translated.
 module skf_nco
 use skf_kinds, only: dp, is_finite, skf_value_error, skf_optimization_error
 use skf_optimization_base, only: base_optimization
+use skf_mean_risk, only: mean_risk
 use skf_portfolio, only: portfolio
 use skf_distance, only: base_distance, pearson_distance
 use skf_cluster, only: hierarchical_clustering
@@ -24,8 +25,8 @@ type :: optimization_holder
 end type optimization_holder
 
 type, extends(base_optimization) :: nested_clusters_optimization
-   class(base_optimization), allocatable :: inner_estimator  !< required (MeanRisk in skfolio)
-   class(base_optimization), allocatable :: outer_estimator  !< required; fitted in place
+   class(base_optimization), allocatable :: inner_estimator  !< default MeanRisk
+   class(base_optimization), allocatable :: outer_estimator  !< default MeanRisk; fitted in place
    class(base_distance), allocatable :: distance_estimator   !< default PearsonDistance()
    !> default HierarchicalClustering(); fitted in place
    type(hierarchical_clustering), allocatable :: clustering_estimator
@@ -58,12 +59,8 @@ real(kind=dp), allocatable :: xpred(:, :), r(:), w(:)
 type(portfolio) :: p
 integer :: n, nobs, nc, c, k, nmulti, i
 stat = 0
-if (.not. allocated(self%inner_estimator) .or. .not. allocated(self%outer_estimator)) then
-   stat = skf_value_error
-   errmsg = 'NestedClustersOptimization requires inner_estimator and outer_estimator '// &
-      '(MeanRisk, the default in skfolio, is not available).'
-   return
-end if
+if (.not. allocated(self%inner_estimator)) allocate (self%inner_estimator, source=mean_risk())
+if (.not. allocated(self%outer_estimator)) allocate (self%outer_estimator, source=mean_risk())
 if (.not. allocated(self%distance_estimator)) &
    allocate (self%distance_estimator, source=pearson_distance())
 if (.not. allocated(self%clustering_estimator)) allocate (self%clustering_estimator)

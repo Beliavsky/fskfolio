@@ -3,11 +3,12 @@
 !> final estimator allocates between them, using their out-of-sample portfolio returns from
 !> K-fold cross-validation (cv_folds, default 5 as skfolio's cv=None), or their in-sample
 !> returns (cv_ignore, skfolio's cv="ignore"), or already fitted estimators (cv_prefit).
-!> skfolio's default final estimator is MeanRisk; here it must be given. Combinatorial
+!> The default final estimator is MeanRisk (minimum variance), as in skfolio. Combinatorial
 !> cross-validation (quantile, quantile_measure) and n_jobs are not translated.
 module skf_stacking
 use skf_kinds, only: dp, is_finite, skf_value_error, skf_optimization_error
 use skf_optimization_base, only: base_optimization
+use skf_mean_risk, only: mean_risk
 use skf_portfolio, only: portfolio
 use skf_cross_validation, only: cross_val_predict_returns
 implicit none
@@ -22,7 +23,7 @@ end type named_estimator
 
 type, extends(base_optimization) :: stacking_optimization
    type(named_estimator), allocatable :: estimators(:)        !< fitted in place
-   class(base_optimization), allocatable :: final_estimator   !< required; fitted in place
+   class(base_optimization), allocatable :: final_estimator   !< default MeanRisk; fitted in place
    integer :: cv_folds = 5
    logical :: cv_ignore = .false.
    logical :: cv_prefit = .false.     !< estimators already fitted
@@ -74,12 +75,7 @@ do k = 1, m
       end if
    end do
 end do
-if (.not. allocated(self%final_estimator)) then
-   stat = skf_value_error
-   errmsg = 'StackingOptimization requires final_estimator (MeanRisk, the default in '// &
-      'skfolio, is not available).'
-   return
-end if
+if (.not. allocated(self%final_estimator)) allocate (self%final_estimator, source=mean_risk())
 allocate (self%inner_weights(m, size(x, 2)), xpred(size(x, 1), m))
 do k = 1, m
    if (self%cv_prefit) then

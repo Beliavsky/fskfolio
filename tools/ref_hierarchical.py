@@ -99,4 +99,10 @@ r.put("stack_iv", st.weights_)
 st = StackingOptimization(estimators=ests, final_estimator=HierarchicalRiskParity(),
                           cv="ignore").fit(X)
 r.put("stack_hrp_ignore", st.weights_)
+# defaults: MeanRisk inner/outer/final estimators
+nco = NestedClustersOptimization().fit(X)
+r.put("nco_default", nco.weights_)
+st = StackingOptimization(estimators=[("iv", InverseVolatility()), ("hrp", HierarchicalRiskParity()),
+                                      ("herc", HierarchicalEqualRiskContribution())]).fit(X)
+r.put("stack_default", st.weights_)
 r.save()

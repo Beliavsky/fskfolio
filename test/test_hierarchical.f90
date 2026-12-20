@@ -213,6 +213,13 @@ st%cv_ignore = .true.
 allocate (st%final_estimator, source=hierarchical_risk_parity())
 call st%fit(x)
 call check('stack_hrp_ignore', st%weights, rtol=wtol)
+! defaults (MeanRisk)
+nco = nested_clusters_optimization()
+call nco%fit(x)
+call check('nco_default', nco%weights, atol=2.0e-5_dp, rtol=0.0_dp)
+call set_stack(st)
+call st%fit(x)
+call check('stack_default', st%weights, atol=2.0e-5_dp, rtol=0.0_dp)
 call finish_tests('test_hierarchical')
 contains
 subroutine check_schur(g, label)
