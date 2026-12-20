@@ -70,7 +70,8 @@ contains
    procedure :: partial_fit_transform => earnings_to_price_transform
 end type earnings_to_price
 
-!> ebitda_ttm / enterprise_value, NaN unless enterprise_value > 0 (skfolio EbitdaToEnterpriseValue, stateless)
+!> ebitda_ttm / enterprise_value, NaN unless enterprise_value > 0 (skfolio
+!> EbitdaToEnterpriseValue, stateless)
 type, extends(base_descriptor) :: ebitda_to_enterprise_value
 contains
    procedure :: partial_fit_transform => ebitda_to_enterprise_value_transform
@@ -115,7 +116,8 @@ contains
    procedure :: partial_fit_transform => cash_flow_to_assets_transform
 end type cash_flow_to_assets
 
-!> (sales_ttm - cost_of_revenue_ttm) / sales_ttm, NaN unless sales_ttm > 0 (skfolio GrossMargin, stateless)
+!> (sales_ttm - cost_of_revenue_ttm) / sales_ttm, NaN unless sales_ttm > 0 (skfolio
+!> GrossMargin, stateless)
 type, extends(base_descriptor) :: gross_margin
 contains
    procedure :: partial_fit_transform => gross_margin_transform
@@ -712,7 +714,8 @@ call check_positive_integer(self%lag, 'lag', ierr, stat)
 if (ierr /= 0) return
 values = x%get_values(trim(self%field))
 if (any(.not. is_nan(values) .and. values < 0.0_dp)) then
-   call raise_error(skf_value_error, 'Field "'//trim(self%field)//'" contains negative values. '// &
+   call raise_error(skf_value_error, 'Field "'//trim(self%field)// &
+      '" contains negative values. '// &
       'GrowthRate requires a non-negative characteristic (e.g., sales, total assets, '// &
       'capex). For characteristics that can be negative (e.g., net income, EPS), use '// &
       'EarningsChangeToPrice instead.', stat)
