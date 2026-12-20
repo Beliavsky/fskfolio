@@ -35,10 +35,21 @@ use skf_random
 use skf_distribution_base
 use skf_univariate
 use skf_copula
-use skf_vine_copula
+use skf_vine_copula, vine_mutual_information => mutual_information
 use skf_attribution
 use skf_graph
 use skf_asset_panel
+use skf_distance
+use skf_cluster
+use skf_seriation
+use skf_naive
+use skf_hierarchical_base
+use skf_hrp
+use skf_herc
+use skf_schur
+use skf_nco
+use skf_stacking
+use skf_cross_validation
 implicit none
 public
 end module fskfolio
