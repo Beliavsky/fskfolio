@@ -26,7 +26,7 @@ use skf_io, only: label_len
 use skf_portfolio, only: portfolio, multi_period_portfolio, make_portfolio, &
    make_multi_period_portfolio
 use skf_population, only: population
-use skf_optimization_base, only: base_optimization, portfolio_params
+use skf_optimization_base, only: base_optimization, pparams => portfolio_params
 use skf_walk_forward, only: walk_forward, cv_split
 use skf_combinatorial, only: combinatorial_purged_cv, combinatorial_split, index_array
 use skf_randomized_cv, only: multiple_randomized_cv, randomized_split
@@ -152,8 +152,8 @@ end function observation_labels
 !> parameters, without name and tag) and the estimator carrying the evaluation weight_drift
 subroutine resolve_evaluation_params(estimator, pp, mp, explicit)
 class(base_optimization), intent(inout) :: estimator
-type(portfolio_params), intent(in), optional :: pp
-type(portfolio_params), intent(out) :: mp
+type(pparams), intent(in), optional :: pp
+type(pparams), intent(out) :: mp
 logical, intent(out) :: explicit
 explicit = present(pp)
 if (present(pp)) then
@@ -171,7 +171,7 @@ end subroutine resolve_evaluation_params
 !> _sync_measure_params_to_portfolios)
 function build_multi_period_portfolio(portfolios, mp, sync, name, tag) result(mpp)
 type(portfolio), intent(in) :: portfolios(:)
-type(portfolio_params), intent(in) :: mp
+type(pparams), intent(in) :: mp
 logical, intent(in) :: sync
 character(len=*), intent(in), optional :: name, tag
 type(multi_period_portfolio) :: mpp
@@ -294,13 +294,13 @@ character(len=*), intent(in), optional :: assets(:)
 type(cv_task), intent(in) :: tasks(:)
 integer, intent(in) :: n_paths
 logical, intent(in) :: single_path, sequential_cv
-type(portfolio_params), intent(in), optional :: pp
+type(pparams), intent(in), optional :: pp
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 type(population), intent(out) :: pop
 integer, intent(out) :: stat
 character(len=:), allocatable, intent(out) :: errmsg
 class(base_optimization), allocatable :: base, est
-type(portfolio_params) :: mp
+type(pparams) :: mp
 type(portfolio), allocatable :: ports(:)
 type(portfolio), allocatable :: path_ports(:, :)
 integer, allocatable :: counts(:), order(:), firsts(:)
@@ -478,7 +478,7 @@ end subroutine single_estimator
 
 subroutine check_collection(estimators, pp, stat, errmsg)
 type(named_estimator), intent(in) :: estimators(:)
-type(portfolio_params), intent(in), optional :: pp
+type(pparams), intent(in), optional :: pp
 integer, intent(out) :: stat
 character(len=:), allocatable, intent(out) :: errmsg
 integer :: i, j
@@ -645,7 +645,7 @@ type(multi_period_portfolio), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
@@ -675,7 +675,7 @@ type(multi_period_portfolio), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
 type(named_estimator), allocatable :: ests(:)
@@ -705,7 +705,7 @@ type(multi_period_portfolio), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 logical, intent(in), optional :: sequential
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(out), optional :: stat
@@ -746,7 +746,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
 type(named_estimator), allocatable :: ests(:)
@@ -775,7 +775,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(in), optional :: asset_subsets(:, :), window_starts(:)
 integer, intent(out), optional :: stat
@@ -808,7 +808,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
@@ -834,7 +834,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
 type(cv_task), allocatable :: tasks(:)
@@ -859,7 +859,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 logical, intent(in), optional :: sequential
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(out), optional :: stat
@@ -894,7 +894,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
 type(cv_task), allocatable :: tasks(:)
@@ -919,7 +919,7 @@ type(population), intent(out) :: pred
 real(kind=dp), intent(in), optional :: y(:, :)
 character(len=*), intent(in), optional :: observations(:), assets(:)
 integer, intent(in), optional :: column_indices(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 integer, intent(in), optional :: asset_subsets(:, :), window_starts(:)
 integer, intent(out), optional :: stat

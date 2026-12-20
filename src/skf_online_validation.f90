@@ -24,7 +24,7 @@ use skf_measures, only: ratio_sharpe_ratio
 use skf_metrics, only: measure_score
 use skf_portfolio, only: portfolio, multi_period_portfolio
 use skf_population, only: population
-use skf_optimization_base, only: base_optimization, portfolio_params
+use skf_optimization_base, only: base_optimization, pparams => portfolio_params
 use skf_moments_base, only: base_covariance_estimator
 use skf_covariance_ew, only: ew_covariance
 use skf_covariance_regime, only: regime_adjusted_ew_covariance
@@ -216,7 +216,7 @@ logical, intent(in), optional :: reduce_test, previous, refit_last
 character(len=*), intent(in), optional :: freq, name, tag
 type(date_offset), intent(in), optional :: freq_offset
 character(len=*), intent(in), optional :: observations(:), assets(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 procedure(optimization_partial_fit_iface), optional :: partial_fit
 integer, intent(out), optional :: stat
@@ -224,7 +224,7 @@ character(len=:), allocatable, intent(out), optional :: errmsg
 integer, allocatable :: train_end(:), t0(:), t1(:)
 character(len=label_len), allocatable :: obs(:)
 type(portfolio), allocatable :: ports(:)
-type(portfolio_params) :: mp
+type(pparams) :: mp
 character(len=:), allocatable :: msg, nm, tg
 logical :: explicit, needs, pending
 integer :: st, k, last, n
@@ -301,7 +301,7 @@ logical, intent(in), optional :: reduce_test, previous
 character(len=*), intent(in), optional :: freq
 type(date_offset), intent(in), optional :: freq_offset
 character(len=*), intent(in), optional :: observations(:), assets(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 procedure(optimization_partial_fit_iface), optional :: partial_fit
 integer, intent(out), optional :: stat
@@ -327,7 +327,7 @@ logical, intent(in), optional :: reduce_test, previous
 character(len=*), intent(in), optional :: freq
 type(date_offset), intent(in), optional :: freq_offset
 character(len=*), intent(in), optional :: observations(:), assets(:)
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 procedure(optimization_partial_fit_iface), optional :: partial_fit
 integer, intent(out), optional :: stat
@@ -389,7 +389,7 @@ character(len=*), intent(in), optional :: freq
 type(date_offset), intent(in), optional :: freq_offset
 character(len=*), intent(in), optional :: observations(:)
 integer, intent(in), optional :: scoring
-type(portfolio_params), intent(in), optional :: portfolio_params
+type(pparams), intent(in), optional :: portfolio_params
 procedure(entry_rebalancing_iface), optional :: entry_rebalancing
 procedure(optimization_partial_fit_iface), optional :: partial_fit
 integer, intent(out), optional :: stat
@@ -498,8 +498,10 @@ procedure(covariance_scorer_iface), optional :: scorer
 integer, intent(out), optional :: stat
 character(len=:), allocatable, intent(out), optional :: errmsg
 real(kind=dp), allocatable :: v(:)
-v = online_score_per_step(estimator, x, warmup_size, test_size, purged_size, reduce_test, &
-   freq, freq_offset, previous, observations, scorer, stat, errmsg)
+class(base_covariance_estimator), allocatable :: est
+allocate (est, source=estimator)
+call online_evaluate_covariance(est, x, v, warmup_size, test_size, purged_size, &
+   reduce_test, freq, freq_offset, previous, observations, scorer, stat=stat, errmsg=errmsg)
 s = 0.0_dp
 if (size(v) > 0) s = sum(v)/size(v)
 end function os_covariance
