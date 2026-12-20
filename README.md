@@ -28,14 +28,24 @@ found (or set the environment variable `FSKFOLIO_DATA` to the data folder).
 | Datasets, prices to returns | `datasets`, `preprocessing._returns` | `skf_datasets`, `skf_preprocessing`, `skf_io` |
 | Measures | `measures` | `skf_measures` |
 | Portfolios | `portfolio`, `population` | `skf_portfolio`, `skf_population` |
+| Moments | `moments` | `skf_moments_base`, `skf_expected_returns`, `skf_covariance*`, `skf_variance` |
+| Statistics utilities | `utils.stats`, `utils.equations`, `utils.bootstrap` | `skf_stats`, `skf_equations`, `skf_bootstrap` |
+| Priors | `prior` | `skf_empirical_prior`, `skf_black_litterman`, `skf_entropy_pooling`, `skf_opinion_pooling`, `skf_factor_model`, `skf_time_series_factor_model`, `skf_characteristics_factor_model`, `skf_synthetic_data` |
+| Conic solver | Clarabel (via cvxpy) | `skf_clarabel*`, `skf_qdldl`, `skf_amd`, `skf_sparse` |
+| Convex optimization | `optimization.convex`, `uncertainty_set` | `skf_mean_risk`, `skf_risk_budgeting`, `skf_maximum_diversification`, `skf_distributionally_robust`, `skf_benchmark_tracker`, `skf_uncertainty_set` |
+| Hierarchical, naive, ensemble optimization | `optimization.hierarchical`, `naive`, `ensemble` | `skf_hrp`, `skf_herc`, `skf_schur`, `skf_nco`, `skf_naive`, `skf_stacking` |
+| Distance, clustering, seriation | `distance`, `cluster`, `seriation` | `skf_distance`, `skf_cluster`, `skf_seriation` |
+| Distributions | `distribution` | `skf_univariate`, `skf_copula`, `skf_vine_copula`, `skf_random` |
 | Pre-selection | `pre_selection` | `skf_pre_selection` |
-| Cross-sectional transformers | `preprocessing._transformer` | `skf_cs_transformers` |
-| Cross-sectional regression | `linear_model` | `skf_cs_linear_model` |
+| Model selection | `model_selection` | `skf_walk_forward`, `skf_combinatorial`, `skf_randomized_cv`, `skf_cross_validation` |
 | Metrics | `metrics` | `skf_metrics` |
-| Priors, optimization (base types) | `prior._base`, `optimization._base` | `skf_prior_base`, `skf_optimization_base` |
+| Containers | `containers` | `skf_asset_panel`, `skf_graph` |
+| Attribution | `attribution` | `skf_attribution` |
+| Cross-sectional transformers and regression | `preprocessing._transformer`, `linear_model` | `skf_cs_transformers`, `skf_cs_linear_model` |
+| Descriptors, factor exposures, alpha | `descriptor`, `factor_exposure`, `alpha` | `skf_descriptors`, `skf_factor_exposure`, `skf_alpha`, `skf_alpha_evaluation` |
 
-Further areas (moments, distributions, conic solver, convex/hierarchical/naive optimization,
-priors, model selection, factor models, descriptors, alpha, attribution) are being added.
+Not translated: plotting; mixed-integer constraints (cardinality, thresholds), which Clarabel
+cannot solve; custom cvxpy objectives and constraints (`add_objective`, `add_constraints`).
 
 ## Differences from skfolio
 
