@@ -2,6 +2,7 @@
 !> the ReturnDistribution produced by prior estimators and their abstract base type.
 module skf_prior_base
 use skf_kinds, only: dp, is_finite, raise_error, skf_value_error
+use skf_covariance_sqrt, only: covariance_sqrt, make_covariance_sqrt
 implicit none
 private
 public :: return_distribution, base_prior, base_factor_structure, make_return_distribution
@@ -12,6 +13,8 @@ type, abstract :: base_factor_structure
 contains
    procedure(sqrt_iface), deferred :: covariance_sqrt
    procedure(select_iface), deferred :: select_assets
+   procedure(sqrt_struct_iface), deferred :: covariance_sqrt_struct
+   procedure(n_assets_iface), deferred :: n_assets
 end type base_factor_structure
 
 abstract interface
@@ -20,12 +23,25 @@ abstract interface
       class(base_factor_structure), intent(in) :: self
       real(kind=dp), allocatable :: b(:, :)
    end function sqrt_iface
-   subroutine select_iface(self, mask, out)
+   !> the structure restricted to the assets where mask is true; slim drops the heavy
+   !> time-series diagnostics not needed by optimizers
+   subroutine select_iface(self, mask, out, slim)
       import :: base_factor_structure
       class(base_factor_structure), intent(in) :: self
       logical, intent(in) :: mask(:)
       class(base_factor_structure), allocatable, intent(out) :: out
+      logical, intent(in), optional :: slim
    end subroutine select_iface
+   !> structured square root (CovarianceSqrt) exploiting the factor structure
+   function sqrt_struct_iface(self) result(cs)
+      import :: base_factor_structure, covariance_sqrt
+      class(base_factor_structure), intent(in) :: self
+      type(covariance_sqrt) :: cs
+   end function sqrt_struct_iface
+   integer function n_assets_iface(self)
+      import :: base_factor_structure
+      class(base_factor_structure), intent(in) :: self
+   end function n_assets_iface
 end interface
 
 !> estimated distribution of the asset returns: expected returns, covariance, return scenarios
@@ -42,6 +58,7 @@ contains
    procedure :: n_investable_assets => rd_n_investable_assets
    procedure :: investable_subset => rd_investable_subset
    procedure :: covariance_sqrt => rd_covariance_sqrt
+   procedure :: covariance_sqrt_struct => rd_covariance_sqrt_struct
    procedure :: validate => rd_validate
 end type return_distribution
 
@@ -95,6 +112,10 @@ if (allocated(self%sample_weight)) then
       'sample_weight must sum to one')
    self%sample_weight = self%sample_weight/sum(self%sample_weight)
 end if
+if (allocated(self%factor_model)) then
+   if (self%factor_model%n_assets() /= n) call raise_error(skf_value_error, &
+      '`factor_model` must be defined on the same asset universe as `mu` and `covariance`.')
+end if
 end subroutine rd_validate
 
 integer function rd_n_assets(self)
@@ -121,16 +142,30 @@ class(return_distribution), intent(in) :: self
 rd_n_investable_assets = count(self%investable_mask())
 end function rd_n_investable_assets
 
-!> the distribution restricted to the investable assets
-function rd_investable_subset(self) result(sub)
+!> the distribution restricted to the investable assets; with slim, heavy diagnostic fields
+!> of the factor model (exposures, idiosyncratic returns and variances, benchmark weights)
+!> are dropped
+function rd_investable_subset(self, slim) result(sub)
 class(return_distribution), intent(in) :: self
+logical, intent(in), optional :: slim
 type(return_distribution) :: sub
 logical, allocatable :: mask(:)
 integer, allocatable :: idx(:)
 integer :: i
+logical :: sl
+sl = .false.
+if (present(slim)) sl = slim
 mask = self%investable_mask()
 if (all(mask)) then
-   sub = self
+   if (.not. sl .or. .not. allocated(self%factor_model)) then
+      sub = self
+   else
+      sub%mu = self%mu
+      sub%covariance = self%covariance
+      sub%returns = self%returns
+      if (allocated(self%sample_weight)) sub%sample_weight = self%sample_weight
+      call self%factor_model%select_assets(mask, sub%factor_model, slim=.true.)
+   end if
    return
 end if
 idx = pack([(i, i=1, size(mask))], mask)
@@ -138,8 +173,22 @@ sub%mu = self%mu(idx)
 sub%covariance = self%covariance(idx, idx)
 sub%returns = self%returns(:, idx)
 if (allocated(self%sample_weight)) sub%sample_weight = self%sample_weight
-if (allocated(self%factor_model)) call self%factor_model%select_assets(mask, sub%factor_model)
+if (allocated(self%factor_model)) call self%factor_model%select_assets(mask, sub%factor_model, &
+   slim=sl)
 end function rd_investable_subset
+
+!> structured covariance square root (skfolio's ReturnDistribution.covariance_sqrt): from the
+!> factor model when present, otherwise the (ridge-regularized) Cholesky factor
+function rd_covariance_sqrt_struct(self) result(cs)
+use skf_stats, only: safe_cholesky
+class(return_distribution), intent(in) :: self
+type(covariance_sqrt) :: cs
+if (allocated(self%factor_model)) then
+   cs = self%factor_model%covariance_sqrt_struct()
+   return
+end if
+cs = make_covariance_sqrt(a1=safe_cholesky(self%covariance))
+end function rd_covariance_sqrt_struct
 
 !> a square root B of the covariance (cov = B B'): from the factor structure when present,
 !> otherwise the Cholesky factor (with a small diagonal jitter when it is singular)
